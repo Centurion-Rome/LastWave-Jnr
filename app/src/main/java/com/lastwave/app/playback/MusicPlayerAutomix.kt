@@ -259,8 +259,11 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
         if (hotSwapActive) return false
         // Podcast episodes are long-form speech: a crossfade would cut the
         // tail of an episode into the next one.
-        val crossfadeBlocked = !crossfadeEnabled || bitPerfectEnabled ||
-            autoMixCoordinator.get().isEnabled ||
+        // A fade already handed off (a manual skip fades with AutoMix on too)
+        // runs to its end; only AutoMix's own blend owns the volumes itself.
+        val autoMix = autoMixCoordinator.get()
+        val crossfadeBlocked = bitPerfectEnabled || autoMix.isBlending ||
+            (outgoingPlayer == null && (!crossfadeEnabled || autoMix.isEnabled)) ||
             _state.value.current?.mediaType == MediaType.PODCAST_EPISODE
         if (crossfadeBlocked) {
             // finish a fade that was already running, otherwise isCrossfading
@@ -288,7 +291,9 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
 
                 player.volume = inGain
                 outgoing.volume = outGain
-                outgoing.playWhenReady = player.isPlaying
+                // playWhenReady, not isPlaying: while a skipped-to track still
+                // buffers, the old one keeps sounding instead of going silent.
+                outgoing.playWhenReady = player.playWhenReady
             }
             return false
         }
@@ -427,9 +432,55 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
         }
     }
 
-    /** Swaps the standby in as the active player and starts the blend. */
+    /**
+     * Manual skip (next/previous/queue tap) onto an already-resolved item: fade
+     * into it like a natural advance instead of a hard cut. Returns false when
+     * the regular resolve-and-play path must handle it (paused, unresolved
+     * placeholder, a blend or quality swap already running, ...).
+     */
     @MainThread
-internal fun MusicPlayer.handOffCrossfade(standby: ExoPlayer, overlapMs: Long) {
+internal fun MusicPlayer.crossfadeToQueueItem(index: Int): Boolean {
+        val autoMix = autoMixCoordinator.get()
+        if (!(crossfadeEnabled || autoMix.isEnabled) || bitPerfectEnabled || hotSwapActive ||
+            outgoingPlayer != null || autoMix.isBlending || !player.isPlaying ||
+            _state.value.current?.mediaType == MediaType.PODCAST_EPISODE ||
+            index !in 0 until player.mediaItemCount || index == player.currentMediaItemIndex
+        ) {
+            return false
+        }
+        val item = player.getMediaItemAt(index)
+        val stream = item.localConfiguration?.customCacheKey?.let(preparedStreams::get)
+        if (item.localConfiguration?.uri?.scheme?.let { it != "lastwave" } != true || stream?.isExpired() == true) {
+            return false
+        }
+        autoMix.endTransition()
+        armCrossfadeStandby(index, item)
+        val standby = currentStandby() ?: return false
+        // AutoMix may have cued the standby at its mix-in point; a skip starts at 0:00.
+        if (standby.currentPosition > 0L) standby.seekTo(index, 0L)
+        // A skip fades as long as the user's transition setting; AutoMix in
+        // Auto mode has no fixed length, so it gets AUTOMIX_SKIP_FADE_MS.
+        val overlapMs = when {
+            crossfadeEnabled -> crossfadeDurationMs
+            autoMix.settings.durationMode == com.lastwave.app.playback.automix.api.TransitionDurationMode.MANUAL ->
+                autoMix.settings.targetDurationSeconds * 1_000L
+            else -> AUTOMIX_SKIP_FADE_MS
+        }
+        handOffCrossfade(standby, overlapMs, Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
+        return true
+    }
+
+    /**
+     * Swaps the standby in as the active player and starts the blend. [reason]
+     * is SEEK for a manual skip: AUTO would log it as played to the end and
+     * push it onto the shuffle history twice.
+     */
+    @MainThread
+internal fun MusicPlayer.handOffCrossfade(
+    standby: ExoPlayer,
+    overlapMs: Long,
+    reason: Int = Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
+) {
         val outgoing = player
         val shuffleOrder = mutableListOf<Int>()
         val timeline = outgoing.currentTimeline
@@ -480,7 +531,7 @@ internal fun MusicPlayer.handOffCrossfade(standby: ExoPlayer, overlapMs: Long) {
             "Crossfade: handing off '${outgoing.currentMediaItem?.mediaMetadata?.title}' -> " +
                 "'${standby.currentMediaItem?.mediaMetadata?.title}' (overlap ${overlapDurationMs}ms)",
         )
-        listener.onMediaItemTransition(standby.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+        listener.onMediaItemTransition(standby.currentMediaItem, reason)
         refresh(standby)
     }
 

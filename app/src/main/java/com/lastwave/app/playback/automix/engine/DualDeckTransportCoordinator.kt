@@ -80,7 +80,8 @@ class DualDeckTransportCoordinator @Inject constructor(
     private val _telemetry = MutableStateFlow(DeckBlendTelemetry.IDLE)
     val telemetry: StateFlow<DeckBlendTelemetry> = _telemetry.asStateFlow()
 
-    private var settings = AutoMixSettings()
+    var settings = AutoMixSettings()
+        private set
     val isEnabled: Boolean get() = settings.autoMixEnabled
     private var hardwareBypass = false
     private var jamActive = false

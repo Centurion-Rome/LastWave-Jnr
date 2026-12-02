@@ -194,6 +194,21 @@ player UI, or detail screens must leave these working.
   (`content://` passthrough, `/path` → `file://`) must stay intact. Never gate
   local-file playback on network availability. The app also opens the Downloads
   tab directly when it starts without connectivity.
+- **Crossfade / AutoMix on manual skips:** `next()`, `previous()` and
+  `seekToQueueItem()` in `MusicPlayer` call `crossfadeToQueueItem(index)`
+  (`MusicPlayerAutomix.kt`) before `resolveAndPlayQueueItem`, so a skip onto an
+  already-resolved item fades via `handOffCrossfade(..., REASON_SEEK)` instead of
+  a hard cut. Skip fade length = the user's crossfade duration; with AutoMix it is
+  the custom duration (Manual mode) or `AUTOMIX_SKIP_FADE_MS` (6 s, Auto mode).
+  The natural end-of-track transition keeps its own planned length. Keep: the
+  `REASON_SEEK` reason (AUTO logs a skip as completed and double-pushes shuffle
+  history), `updateCrossfade` letting an already handed-off fade finish while
+  AutoMix is on (`outgoingPlayer != null && !autoMix.isBlending`),
+  `outgoing.playWhenReady = player.playWhenReady` (old song keeps sounding while
+  the new one buffers), and the ticker never re-arming the standby while
+  `outgoingPlayer != null` (it is the fading song). Falls back to a hard cut when
+  paused, bit-perfect, podcast, mid-blend/hot-swap, or the target is still a
+  `lastwave://` placeholder.
 - **Verify:** `./gradlew :app:testDebugUnitTest --tests "com.lastwave.app.playback.*"`
   plus `--tests "com.lastwave.app.data.download.*"`; resolver key/URI rules
   deserve a JVM unit test if touched. Manual gate: download a track → airplane

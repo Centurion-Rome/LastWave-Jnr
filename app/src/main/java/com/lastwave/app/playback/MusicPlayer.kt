@@ -2296,9 +2296,9 @@ class MusicPlayer @Inject constructor(
                                         }
                                     } else {
                                         standbyOrCreate()
-                                        // A quality hot-swap owns the standby until it commits; during an
-                                        // AutoMix blend the "standby" is the old song still fading out.
-                                        if (!hotSwapActive && !autoMixCoordinator.get().isBlending &&
+                                        // A quality hot-swap owns the standby until it commits; during any
+                                        // blend the "standby" is the old song still fading out.
+                                        if (!hotSwapActive && outgoingPlayer == null && !autoMixCoordinator.get().isBlending &&
                                             (!crossfadeStandbyArmed || standbyIndex != upcomingIdx)
                                         ) {
                                             armCrossfadeStandby(upcomingIdx, nextItem)
@@ -3805,6 +3805,7 @@ class MusicPlayer @Inject constructor(
         if (index in snapshot.queue.indices && index != snapshot.currentIndex) {
             recordHistory(snapshot.current?.mediaIdKey())
         }
+        if (crossfadeToQueueItem(index)) return@onMain
         resetPlayhead(0L, snapshot.queue.getOrNull(index)?.mediaIdKey())
         if (index in 0 until player.mediaItemCount) {
             resolveAndPlayQueueItem(index)
@@ -3869,6 +3870,7 @@ class MusicPlayer @Inject constructor(
                     enginePrev
                 }
             index.takeIf { it != C.INDEX_UNSET }?.let {
+                if (crossfadeToQueueItem(it)) return@let
                 if (it in 0 until player.mediaItemCount) resolveAndPlayQueueItem(it)
                 else playPendingQueueItem(it, pendingState)
             }
@@ -3918,6 +3920,7 @@ class MusicPlayer @Inject constructor(
             engineNext
         }
         index.takeIf { it != C.INDEX_UNSET }?.let {
+            if (crossfadeToQueueItem(it)) return@let
             if (it in 0 until player.mediaItemCount) resolveAndPlayQueueItem(it)
             else playPendingQueueItem(it, pendingState)
         }

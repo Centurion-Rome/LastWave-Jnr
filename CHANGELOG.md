@@ -1,5 +1,16 @@
 # Changelog
 
+## [5.4.0] - 2026-12-02
+
+### Added
+- Crossfade and AutoMix now also fade on manual skips (next, previous, queue
+  tap) when the target track is already resolved. A skip fades for the set
+  crossfade duration, or the AutoMix custom duration (6 s in AutoMix Auto mode).
+
+### Fixed
+- A short track starting mid-blend no longer re-arms the still-fading
+  outgoing player, which cut the fade off.
+
 ## [5.3.1] - 2026-12-02
 
 ### Fixed

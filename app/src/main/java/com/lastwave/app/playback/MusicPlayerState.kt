@@ -324,6 +324,8 @@ internal const val CROSSFADE_ARM_LEAD_MS = 10_000L
 internal const val CROSSFADE_PREP_REFRESH_LEAD_MS = 30_000L
 /** Rate limit for the per-tick crossfade decision log. */
 internal const val CROSSFADE_LOG_THROTTLE_MS = 5_000L
+/** Skip fade length with AutoMix in Auto mode, which has no user-set duration. */
+internal const val AUTOMIX_SKIP_FADE_MS = 6_000L
 /** Minimum gap between next-track resolve kicks for the same item. */
 internal const val CROSSFADE_RESOLVE_RETRY_MS = 8_000L
 internal val PERMANENT_PLAYBACK_ERROR_CODES = setOf(
