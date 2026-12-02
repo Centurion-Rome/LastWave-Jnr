@@ -22,9 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -32,7 +32,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -122,7 +122,7 @@ fun YouTubeLoginScreen(
                     ),
                 ) {
                     Icon(
-                        Icons.Filled.Key,
+                        Icons.Rounded.Key,
                         contentDescription = stringResource(R.string.settings_cookie_login),
                     )
                 }
@@ -148,12 +148,15 @@ fun YouTubeLoginScreen(
                         clearFormData()
                         // Google blocks the default WebView user agent on
                         // accounts.google.com ("may not be secure"). Stripping
-                        // embedded WebView markers ("; wv" and "Version/X.X")
+                        // embedded WebView markers ("; wv" and "Version/4.0" / "Version/X.X")
                         // preserves the device's real Chrome engine version,
-                        // avoiding client-hint and security fingerprint mismatches.
+                        // avoiding client-hint and security fingerprint mismatches on ColorOS/Realme UI.
                         val defaultUa = settings.userAgentString
                         val cleanUa = if (!defaultUa.isNullOrBlank()) {
-                            defaultUa.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+\\s*"), "")
+                            defaultUa.replace("; wv", "")
+                                .replace("Version/4.0 ", "")
+                                .replace("Version/4.0", "")
+                                .replace(Regex("Version/\\d+\\.\\d+\\s*"), "")
                         } else {
                             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
                         }
@@ -162,29 +165,51 @@ fun YouTubeLoginScreen(
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
                         webViewClient = object : WebViewClient() {
+                            // Renderer crashed or was reclaimed for memory: keep the app alive
+                            // (the default kills the whole process) and drop the dead WebView,
+                            // which must never be touched again.
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: android.webkit.RenderProcessGoneDetail?,
+                            ): Boolean {
+                                runCatching {
+                                    (view?.parent as? android.view.ViewGroup)?.removeView(view)
+                                    view?.destroy()
+                                }
+                                return true
+                            }
+
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                 super.doUpdateVisitedHistory(view, url, isReload)
                                 val current = viewModel.uiState.value
                                 if (current.verifying || current.connectedName != null) return
-                                if (url?.contains("music.youtube.com") == true) {
-                                    val cookies = readYouTubeCookies()
-                                    if (hasSessionTokens(cookies)) {
-                                        viewModel.attemptConnect(cookies)
-                                    }
+                                CookieManager.getInstance().flush()
+                                val cookies = readYouTubeCookies()
+                                if (hasSessionTokens(cookies)) {
+                                    viewModel.attemptConnect(cookies)
+                                }
+                            }
+
+                            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                                super.onPageCommitVisible(view, url)
+                                CookieManager.getInstance().flush()
+                                val current = viewModel.uiState.value
+                                if (current.verifying || current.connectedName != null) return
+                                val cookies = readYouTubeCookies()
+                                if (hasSessionTokens(cookies)) {
+                                    viewModel.attemptConnect(cookies)
                                 }
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
                                 loadProgressVisible = false
-                                // Read state live — a factory-captured copy would be stale.
+                                CookieManager.getInstance().flush()
                                 val current = viewModel.uiState.value
                                 if (current.verifying || current.connectedName != null) return
-                                if (url?.contains("music.youtube.com") == true) {
-                                    val cookies = readYouTubeCookies()
-                                    if (hasSessionTokens(cookies)) {
-                                        viewModel.attemptConnect(cookies)
-                                    }
+                                val cookies = readYouTubeCookies()
+                                if (hasSessionTokens(cookies)) {
+                                    viewModel.attemptConnect(cookies)
                                 }
                             }
                         }
@@ -243,7 +268,7 @@ fun YouTubeLoginScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    Icons.Filled.CheckCircle,
+                                    Icons.Rounded.CheckCircle,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(32.dp),
@@ -269,7 +294,7 @@ fun YouTubeLoginScreen(
             }
 
             if (loadProgressVisible && state.connectedName == null) {
-                LinearProgressIndicator(
+                LinearWavyProgressIndicator(
                     modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
                 )
             }
@@ -280,7 +305,7 @@ fun YouTubeLoginScreen(
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        Icons.Filled.CloudSync,
+                        Icons.Rounded.CloudSync,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
@@ -315,7 +340,7 @@ fun YouTubeLoginScreen(
                         modifier = Modifier.weight(1f).height(46.dp),
                     ) {
                         Icon(
-                            Icons.Filled.Key,
+                            Icons.Rounded.Key,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
@@ -373,22 +398,36 @@ private const val LOGIN_URL =
     "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F&hl=en"
 
 private fun hasSessionTokens(cookies: String?): Boolean {
-    if (cookies == null) return false
-    // 4.1.0 rule: a real YouTube session is proven by its SAPISID alone.
-    return listOf("__Secure-3PAPISID=", "SAPISID=", "APISID=").any { cookies.contains(it) }
+    if (cookies.isNullOrBlank()) return false
+    val hasSapisid = cookies.contains("SAPISID=") || cookies.contains("__Secure-3PAPISID=")
+    val hasSid = cookies.contains("SID=") || cookies.contains("__Secure-3PSID=")
+    return hasSapisid && hasSid
 }
 
 private fun readYouTubeCookies(): String? = try {
     val cm = CookieManager.getInstance()
     cm.flush()
-    // First YouTube-domain jar wins — never concatenate domains: a later
-    // .google.com set would overwrite the YouTube session cookies in the
-    // parsed map, producing a mixed session the APIs reject.
-    listOf(
+    val domains = listOf(
         "https://music.youtube.com",
         "https://www.youtube.com",
+        "https://accounts.google.com",
         "https://youtube.com",
-    ).firstNotNullOfOrNull { cm.getCookie(it)?.takeIf(String::isNotBlank) }
+    )
+    val cookieMap = mutableMapOf<String, String>()
+    for (domain in domains) {
+        val raw = cm.getCookie(domain) ?: continue
+        for (part in raw.split(';')) {
+            val idx = part.indexOf('=')
+            if (idx > 0) {
+                val name = part.substring(0, idx).trim()
+                val value = part.substring(idx + 1).trim()
+                if (name.isNotBlank() && value.isNotBlank()) {
+                    cookieMap[name] = value
+                }
+            }
+        }
+    }
+    if (cookieMap.isEmpty()) null else cookieMap.entries.joinToString("; ") { "${it.key}=${it.value}" }
 } catch (error: Exception) {
     null
 } catch (error: LinkageError) {

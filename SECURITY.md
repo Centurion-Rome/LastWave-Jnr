@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-Security fixes are provided for the latest stable release of LastWave-Jnr.
+Security fixes are provided for the latest stable release of LastWave.
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 4.3.x   | Yes                |
-| < 4.3.0 | No                 |
+| 5.3.x   | Yes                |
+| < 5.3.0 | No                 |
 
 ## Reporting a Vulnerability
 

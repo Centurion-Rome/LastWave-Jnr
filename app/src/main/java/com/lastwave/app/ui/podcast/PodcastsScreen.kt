@@ -15,10 +15,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +39,7 @@ import com.lastwave.app.R
 import com.lastwave.app.data.podcast.PodcastEpisode
 import com.lastwave.app.data.podcast.PodcastShelf
 import com.lastwave.app.ui.common.ExpressiveHeader
+import com.lastwave.app.ui.common.GlassHeaderLayout
 import com.lastwave.app.ui.common.HeaderActionIcon
 import com.lastwave.app.ui.common.adaptiveContentWidth
 import com.lastwave.app.ui.common.groupPositionFor
@@ -55,21 +56,26 @@ fun PodcastsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val musicPlayer = LocalMusicPlayer.current
-    val playbackState by musicPlayer.chromeState.collectAsStateWithLifecycle()
+    val playbackState by musicPlayer.listPlaybackState.collectAsStateWithLifecycle()
 
-    Column(
+    GlassHeaderLayout(
         Modifier
             .fillMaxSize()
             .adaptiveContentWidth(maxWidth = 860.dp),
-    ) {
+        header = { headerModifier, headerBackdrop ->
         ExpressiveHeader(
+            modifier = headerModifier,
+            backdrop = headerBackdrop,
             title = stringResource(R.string.podcasts_title),
             subtitle = stringResource(R.string.podcasts_subtitle),
             onBack = onBack,
             actions = {
-                HeaderActionIcon(Icons.Filled.Refresh, "Refresh", viewModel::refresh)
+                HeaderActionIcon(Icons.Rounded.Refresh, "Refresh", viewModel::refresh)
             },
         )
+        },
+    ) { headerInset ->
+    Column(Modifier.fillMaxSize()) {
 
         if (!state.enabled) {
             PodcastsDisabledState()
@@ -86,8 +92,10 @@ fun PodcastsScreen(
                 onPlayShelfEpisode = { shelf, episode ->
                     viewModel.playEpisode(episode, shelf.episodes)
                 },
+                topInset = headerInset,
             )
         }
+    }
     }
 }
 
@@ -96,7 +104,7 @@ private fun PodcastsDisabledState() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
-                Icons.Filled.Mic,
+                Icons.Rounded.Mic,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(44.dp),
@@ -128,11 +136,12 @@ private fun PodcastsContent(
     onOpenShow: (String) -> Unit,
     onPlayEpisode: (PodcastEpisode) -> Unit,
     onPlayShelfEpisode: (PodcastShelf, PodcastEpisode) -> Unit,
+    topInset: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().safeHorizontalContentPadding(),
         contentPadding = PaddingValues(
-            top = 10.dp,
+            top = 10.dp + topInset,
             bottom = 24.dp + LocalMiniPlayerScrollClearance.current + safeDrawingBottomPadding(),
         ),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -143,11 +152,11 @@ private fun PodcastsContent(
                 onValueChange = onQueryChange,
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.podcasts_search_hint)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (state.query.isNotEmpty()) {
                         IconButton(onClick = onClearQuery) {
-                            Icon(Icons.Filled.SearchOff, contentDescription = null)
+                            Icon(Icons.Rounded.SearchOff, contentDescription = null)
                         }
                     }
                 },
@@ -225,7 +234,7 @@ private fun PodcastsContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(
-                        Icons.Filled.Mic,
+                        Icons.Rounded.Mic,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(44.dp),

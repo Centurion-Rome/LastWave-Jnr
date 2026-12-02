@@ -7,6 +7,9 @@ import com.lastwave.app.data.music.YouTubeMusicTrack
 import com.lastwave.app.data.music.YouTubePlaylistResult
 import com.lastwave.app.data.music.distinctPlaylistSongs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import javax.inject.Inject
@@ -21,13 +24,25 @@ class PlaylistImportManager @Inject constructor(
     private val appleMusicPlaylistImporter: AppleMusicPlaylistImporter,
 ) {
 
+    private val _matchProgress = MutableStateFlow<MatchProgress?>(null)
+
+    /** Match pass of the running Spotify or file import; null when none runs. */
+    val matchProgress: StateFlow<MatchProgress?> = _matchProgress.asStateFlow()
+
+    private suspend fun <T> trackingProgress(block: suspend ((MatchProgress) -> Unit) -> T): T =
+        try {
+            block { _matchProgress.value = it }
+        } finally {
+            _matchProgress.value = null
+        }
+
     companion object {
         /** True for the account's special Liked Music / Liked Videos playlist (LM / VLLM / LL / VLLL). */
         fun isYtLikedId(id: String): Boolean {
             val clean = id.trim()
             return clean == "LM" || clean == "VLLM" || clean.removePrefix("VL") == "LM" ||
                 clean == "LL" || clean == "VLLL" || clean.removePrefix("VL") == "LL" ||
-                clean == "FEmusic_liked_videos"
+                clean == "FEmusic_liked_videos" || clean == "yt_liked" || clean == "VLM"
         }
     }
 
@@ -60,10 +75,9 @@ class PlaylistImportManager @Inject constructor(
      * Liked Songs playlist (deduped by strong song identity). Unlike normal
      * imports this never creates a separate `custom` playlist and never
      * creates a remote mapping — LM is not editable via the playlist-edit
-     * API, so the local Liked Songs copy syncs as its own private
-     * "Liked Songs" mirror instead.
+     * API. The local heart instead follows the account's actual liked state.
      *
-     * The merge itself runs inside [LikedSongsManager.mergeTracks] under the
+     * The merge itself runs inside [LikedSongsManager.mergeYouTubeTracks] under the
      * shared liked mutation mutex, so a heart-tap racing this import can no
      * longer interleave a stale read-modify-write that duplicates entries.
      */
@@ -81,7 +95,7 @@ class PlaylistImportManager @Inject constructor(
             )
         }.distinctSongs()
         if (tracks.isEmpty()) return@withContext playlistRepository.ensureLikedSongs()
-        likedSongsManager.mergeTracks(tracks)
+        check(likedSongsManager.mergeYouTubeTracks(tracks)) { "Could not merge YouTube liked songs" }
         playlistRepository.ensureLikedSongs()
     }
 
@@ -109,7 +123,7 @@ class PlaylistImportManager @Inject constructor(
         inputStream: InputStream,
         filename: String,
     ): Pair<SavedPlaylist, CsvImportResult> = withContext(Dispatchers.IO) {
-        val result = csvPlaylistImporter.parseAndMatchCsv(inputStream, filename)
+        val result = trackingProgress { csvPlaylistImporter.parseAndMatchCsv(inputStream, filename, it) }
         require(result.tracks.isNotEmpty()) {
             "No verified tracks found. Include track titles and artists, or YouTube links. Nothing was imported."
         }
@@ -138,7 +152,7 @@ class PlaylistImportManager @Inject constructor(
             ?: throw IllegalArgumentException("Paste a Spotify or Apple Music playlist link.")
 
         val result = when (source) {
-            ExternalPlaylistSource.SPOTIFY -> spotifyPlaylistImporter.fetchAndMatch(url)
+            ExternalPlaylistSource.SPOTIFY -> trackingProgress { spotifyPlaylistImporter.fetchAndMatch(url, it) }
             ExternalPlaylistSource.APPLE_MUSIC -> appleMusicPlaylistImporter.fetchAndMatch(url)
         }
 
@@ -161,7 +175,7 @@ class PlaylistImportManager @Inject constructor(
      */
     suspend fun importSpotifyLikedIntoLikedSongs(): Pair<SavedPlaylist, ExternalImportResult> =
         withContext(Dispatchers.IO) {
-            val result = spotifyPlaylistImporter.fetchAndMatchLikedSongs()
+            val result = trackingProgress { spotifyPlaylistImporter.fetchAndMatchLikedSongs(it) }
             require(result.tracks.isNotEmpty()) {
                 "No liked songs found on Spotify or none could be matched."
             }

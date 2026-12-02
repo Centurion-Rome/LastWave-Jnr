@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,8 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -95,7 +96,10 @@ fun DraggableSleepTimerOverlay(
             var offsetX by remember { mutableFloatStateOf(maxMarginX) }
             var offsetY by remember { mutableFloatStateOf(screenHeightPx / 2f) }
             var isDragging by remember { mutableStateOf(false) }
-            var dragDistance by remember { mutableFloatStateOf(0f) }
+            LaunchedEffect(minMarginX, maxMarginX, minMarginY, maxMarginY) {
+                offsetX = offsetX.coerceIn(minMarginX, maxMarginX)
+                offsetY = offsetY.coerceIn(minMarginY, maxMarginY)
+            }
             var hoveringClose by remember { mutableStateOf(false) }
 
             // Drag-to-close target: bottom-center above mini-player/nav.
@@ -130,21 +134,22 @@ fun DraggableSleepTimerOverlay(
                 modifier = Modifier
                     .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
                     .size(diameterDp)
-                    .pointerInput(Unit) {
+                    .clip(CircleShape)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                        onCycleTimer()
+                    }
+                    .pointerInput(minMarginX, maxMarginX, minMarginY, maxMarginY, diameterPx, closeCenterX, closeCenterY) {
                         detectDragGestures(
                             onDragStart = {
                                 isDragging = true
-                                dragDistance = 0f
                             },
                             onDragEnd = {
                                 isDragging = false
                                 if (hoveringClose) {
                                     hoveringClose = false
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
                                     onCloseTimer()
-                                } else if (dragDistance < 15f) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onCycleTimer()
                                 }
                             },
                             onDragCancel = {
@@ -153,7 +158,6 @@ fun DraggableSleepTimerOverlay(
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
-                                dragDistance += kotlin.math.hypot(dragAmount.x, dragAmount.y)
                                 offsetX = (offsetX + dragAmount.x).coerceIn(minMarginX, maxMarginX)
                                 offsetY = (offsetY + dragAmount.y).coerceIn(minMarginY, maxMarginY)
                                 val pillCx = offsetX + diameterPx / 2f
@@ -205,7 +209,7 @@ fun DraggableSleepTimerOverlay(
                             modifier = Modifier.padding(horizontal = 4.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Timer,
+                                imageVector = Icons.Rounded.Timer,
                                 contentDescription = "Sleep Timer",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(if (hours > 0) 12.dp else 14.dp),
@@ -269,7 +273,7 @@ fun DraggableSleepTimerOverlay(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Close,
+                                imageVector = Icons.Rounded.Close,
                                 contentDescription = "Cancel sleep timer",
                                 tint = if (hoveringClose) MaterialTheme.colorScheme.onErrorContainer
                                 else MaterialTheme.colorScheme.onSurfaceVariant,

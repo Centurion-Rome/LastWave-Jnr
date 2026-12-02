@@ -36,19 +36,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.QueueMusic
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -103,6 +103,7 @@ import com.lastwave.app.data.music.YouTubePlaylistSummary
 import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ExpressiveHeader
+import com.lastwave.app.ui.common.GlassHeaderLayout
 import com.lastwave.app.ui.common.groupPositionFor
 import com.lastwave.app.ui.common.groupShape
 import com.lastwave.app.ui.common.safeDrawingBottomPadding
@@ -119,6 +120,7 @@ fun YouTubePlaylistImportScreen(
     viewModel: YouTubePlaylistImportViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val matchProgress by viewModel.matchProgress.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -150,13 +152,15 @@ fun YouTubePlaylistImportScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
+        GlassHeaderLayout(
             modifier = Modifier
                 .fillMaxSize()
                 .adaptiveContentWidth(maxWidth = 860.dp)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-        ) {
+            header = { headerModifier, headerBackdrop ->
             ExpressiveHeader(
+                modifier = headerModifier,
+                backdrop = headerBackdrop,
                 title = stringResource(R.string.ytimp_title),
                 subtitle = stringResource(R.string.ytimp_sub),
                 onBack = onBack,
@@ -176,6 +180,9 @@ fun YouTubePlaylistImportScreen(
                     }
                 },
             )
+            },
+        ) { headerInset ->
+        Column(Modifier.fillMaxSize().padding(top = headerInset)) {
 
             // Segmented Tab Selector with Vector Icons
             Surface(
@@ -200,14 +207,14 @@ fun YouTubePlaylistImportScreen(
                     visibleTabs.forEach { tab ->
                         val selected = state.selectedTab == tab
                         val icon = when (tab) {
-                            ImportTab.LIBRARY -> Icons.Filled.LibraryMusic
-                            ImportTab.SEARCH -> Icons.Filled.QueueMusic
-                            ImportTab.LINK -> Icons.Filled.Link
-                            ImportTab.CSV -> Icons.Filled.Description
+                            ImportTab.LIBRARY -> Icons.Rounded.LibraryMusic
+                            ImportTab.SEARCH -> Icons.Rounded.QueueMusic
+                            ImportTab.LINK -> Icons.Rounded.Link
+                            ImportTab.CSV -> Icons.Rounded.Description
                         }
                         Surface(
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                 viewModel.selectTab(tab)
                             },
                             shape = RoundedCornerShape(16.dp),
@@ -274,7 +281,7 @@ fun YouTubePlaylistImportScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Icon(
-                                        Icons.Filled.LibraryMusic,
+                                        Icons.Rounded.LibraryMusic,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(36.dp),
@@ -318,7 +325,7 @@ fun YouTubePlaylistImportScreen(
                                         isSelected = isSelected,
                                         position = groupPositionFor(index, state.libraryPlaylists.size),
                                         onToggleSelect = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            haptic.performHapticFeedback(if (isSelected) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                                             viewModel.togglePlaylistSelection(playlist.id)
                                         },
                                         onPreview = {
@@ -340,13 +347,13 @@ fun YouTubePlaylistImportScreen(
                             onValueChange = viewModel::onQueryChange,
                             placeholder = { Text(stringResource(R.string.ytimp_search_hint)) },
                             leadingIcon = {
-                                Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             },
                             trailingIcon = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (state.query.isNotBlank()) {
                                         IconButton(onClick = { viewModel.onQueryChange("") }) {
-                                            Icon(Icons.Filled.Clear, contentDescription = stringResource(R.string.imp_clear_cd))
+                                            Icon(Icons.Rounded.Clear, contentDescription = stringResource(R.string.imp_clear_cd))
                                         }
                                     } else {
                                         IconButton(onClick = {
@@ -356,7 +363,7 @@ fun YouTubePlaylistImportScreen(
                                                 viewModel.search(text)
                                             }
                                         }) {
-                                            Icon(Icons.Filled.ContentPaste, contentDescription = stringResource(R.string.imp_paste_cd), tint = MaterialTheme.colorScheme.primary)
+                                            Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.imp_paste_cd), tint = MaterialTheme.colorScheme.primary)
                                         }
                                     }
                                 }
@@ -437,7 +444,7 @@ fun YouTubePlaylistImportScreen(
                                     isSelected = isSelected,
                                     position = groupPositionFor(index, state.searchResults.size),
                                     onToggleSelect = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        haptic.performHapticFeedback(if (isSelected) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                                         viewModel.togglePlaylistSelection(playlist.id)
                                     },
                                     onPreview = {
@@ -477,12 +484,12 @@ fun YouTubePlaylistImportScreen(
                                     onValueChange = viewModel::onDirectLinkChange,
                                     placeholder = { Text("https://music.youtube.com/playlist?list=...") },
                                     leadingIcon = {
-                                        Icon(Icons.Filled.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Icon(Icons.Rounded.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     },
                                     trailingIcon = {
                                         if (state.directLink.isNotBlank()) {
                                             IconButton(onClick = { viewModel.onDirectLinkChange("") }) {
-                                                Icon(Icons.Filled.Clear, contentDescription = stringResource(R.string.imp_clear_cd))
+                                                Icon(Icons.Rounded.Clear, contentDescription = stringResource(R.string.imp_clear_cd))
                                             }
                                         } else {
                                             IconButton(onClick = {
@@ -492,7 +499,7 @@ fun YouTubePlaylistImportScreen(
                                                     viewModel.resolveDirectLink(text)
                                                 }
                                             }) {
-                                                Icon(Icons.Filled.ContentPaste, contentDescription = stringResource(R.string.imp_paste_cd), tint = MaterialTheme.colorScheme.primary)
+                                                Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.imp_paste_cd), tint = MaterialTheme.colorScheme.primary)
                                             }
                                         }
                                     },
@@ -503,7 +510,7 @@ fun YouTubePlaylistImportScreen(
 
                                 Button(
                                     onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                         keyboard?.hide()
                                         viewModel.resolveDirectLink()
                                     },
@@ -516,7 +523,7 @@ fun YouTubePlaylistImportScreen(
                                         Spacer(Modifier.width(8.dp))
                                         Text(stringResource(R.string.ytimp_resolving))
                                     } else {
-                                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text(stringResource(R.string.ytimp_preview_import), fontWeight = FontWeight.Bold)
                                     }
@@ -546,7 +553,7 @@ fun YouTubePlaylistImportScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            Icons.Filled.Description,
+                                            Icons.Rounded.Description,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                             modifier = Modifier.size(32.dp),
@@ -572,7 +579,7 @@ fun YouTubePlaylistImportScreen(
 
                                 Button(
                                     onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                         try {
                                             csvPickerLauncher.launch(arrayOf("text/*", "text/csv", "application/csv", "audio/x-mpegurl", "application/x-mpegurl", "application/vnd.apple.mpegurl", "*/*"))
                                         } catch (error: Exception) {
@@ -590,11 +597,12 @@ fun YouTubePlaylistImportScreen(
                                         Spacer(Modifier.width(8.dp))
                                         Text(state.importProgress ?: stringResource(R.string.ytimp_importing))
                                     } else {
-                                        Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text(stringResource(R.string.ytimp_select_file), fontWeight = FontWeight.Bold)
                                     }
                                 }
+                                matchProgress?.takeIf { state.isCsvImporting }?.let { ImportProgressBar(it) }
                             }
                         }
                     }
@@ -619,6 +627,7 @@ fun YouTubePlaylistImportScreen(
                 }
             }
         }
+        }
 
         // Floating Bottom Import CTA (for multi-select on library & search tabs)
         AnimatedVisibility(
@@ -635,7 +644,7 @@ fun YouTubePlaylistImportScreen(
         ) {
             Button(
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                     viewModel.importSelected { savedList ->
                         onImportSuccess(savedList)
                     }
@@ -661,7 +670,7 @@ fun YouTubePlaylistImportScreen(
                         fontWeight = FontWeight.Bold,
                     )
                 } else {
-                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         "Import ${state.selectedPlaylistIds.size} Selected Playlist(s)",
@@ -677,9 +686,10 @@ fun YouTubePlaylistImportScreen(
     state.previewPlaylist?.let { preview ->
         PlaylistPreviewModal(
             preview = preview,
+            isImporting = state.isImporting,
             onDismiss = { viewModel.dismissPreview() },
             onImportThis = {
-                viewModel.importSelected { savedList ->
+                viewModel.importPreview { savedList ->
                     viewModel.dismissPreview()
                     onImportSuccess(savedList)
                 }
@@ -724,7 +734,7 @@ private fun YouTubePlaylistCard(
                 name = playlist.title,
                 artist = playlist.author.orEmpty(),
                 embeddedUrl = playlist.artworkUrl,
-                fallbackIcon = Icons.Filled.MusicNote,
+                fallbackIcon = Icons.Rounded.MusicNote,
                 modifier = Modifier.size(54.dp).clip(ArtworkShape),
             )
 
@@ -750,7 +760,7 @@ private fun YouTubePlaylistCard(
 
             IconButton(onClick = onPreview, modifier = Modifier.size(36.dp)) {
                 Icon(
-                    Icons.Filled.Visibility,
+                    Icons.Rounded.Visibility,
                     contentDescription = stringResource(R.string.ytimp_preview_cd),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
@@ -764,6 +774,7 @@ private fun YouTubePlaylistCard(
 @Composable
 private fun PlaylistPreviewModal(
     preview: YouTubePlaylistResult,
+    isImporting: Boolean,
     onDismiss: () -> Unit,
     onImportThis: () -> Unit,
 ) {
@@ -792,7 +803,7 @@ private fun PlaylistPreviewModal(
                     name = preview.title,
                     artist = preview.author.orEmpty(),
                     embeddedUrl = preview.artworkUrl,
-                    fallbackIcon = Icons.Filled.MusicNote,
+                    fallbackIcon = Icons.Rounded.MusicNote,
                     modifier = Modifier.size(64.dp).clip(ArtworkShape),
                 )
                 Spacer(Modifier.width(14.dp))
@@ -832,7 +843,7 @@ private fun PlaylistPreviewModal(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            Icons.Filled.MusicNote,
+                            Icons.Rounded.MusicNote,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp),
@@ -860,14 +871,19 @@ private fun PlaylistPreviewModal(
 
             Button(
                 onClick = onImportThis,
+                enabled = !isImporting,
                 shape = CircleShape,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
             ) {
-                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.ytimp_import_btn, preview.title), fontWeight = FontWeight.Bold)
+                Text(
+                    if (isImporting) stringResource(R.string.ytimp_importing)
+                    else stringResource(R.string.ytimp_import_btn, preview.title),
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }

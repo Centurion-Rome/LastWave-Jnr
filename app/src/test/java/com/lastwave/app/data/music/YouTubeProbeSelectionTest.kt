@@ -18,10 +18,24 @@ class YouTubeProbeSelectionTest {
                 "Referer" to "https://www.youtube.com/watch?v=abc",
             ),
         )
-        assertNull(request.header("Range"))
+        assertEquals("bytes=0-1048575", request.header("Range"))
         assertEquals("audio/*,*/*;q=0.8", request.header("Accept"))
         assertEquals("identity", request.header("Accept-Encoding"))
         assertEquals("LastWave", request.header("User-Agent"))
+    }
+
+    @Test
+    fun playbackProbeReadsPastTheFirstMebibyteWhenTheFileReachesIt() {
+        val long = playbackProbeRequest("https://example.test/videoplayback?itag=140&clen=3000000", emptyMap())
+        assertEquals("bytes=1048576-2097151", long.header("Range"))
+
+        // Window clipped to the last byte of the file.
+        val medium = playbackProbeRequest("https://example.test/videoplayback?itag=140&clen=1500000", emptyMap())
+        assertEquals("bytes=1048576-1499999", medium.header("Range"))
+
+        // Too short to have a boundary to test: the opening, clipped to the file.
+        val short = playbackProbeRequest("https://example.test/videoplayback?itag=140&clen=500000", emptyMap())
+        assertEquals("bytes=0-499999", short.header("Range"))
     }
 
     @Test

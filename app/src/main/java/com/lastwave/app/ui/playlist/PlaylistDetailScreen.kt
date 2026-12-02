@@ -5,15 +5,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -45,40 +39,38 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.NearMe
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -104,7 +96,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.RectangleShape
@@ -131,21 +123,28 @@ import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
 import com.lastwave.app.data.playlist.LOCAL_SONGS_MODE
 import com.lastwave.app.data.generate.isLocalFile
+import com.lastwave.app.data.generate.youtubeVideoIdOrNull
 import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.data.playlist.isYouTubeOnly
 import com.lastwave.app.playback.toPlayableTrack
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ExpressiveLoadingIndicator
+import com.lastwave.app.ui.common.GroupGap
+import com.lastwave.app.ui.common.GroupPosition
+import com.lastwave.app.ui.common.groupPositionFor
+import com.lastwave.app.ui.common.ExpressiveGroupTrackRow
+import com.lastwave.app.ui.common.OverflowMenuButton
 import com.lastwave.app.ui.common.PlaylistCover
 import com.lastwave.app.ui.common.TrackContextMenuSheet
 import com.lastwave.app.ui.common.TrackMenuCapabilities
 import com.lastwave.app.ui.common.TrackMenuTarget
+import com.lastwave.app.ui.common.TrackMiniTrayData
+import com.lastwave.app.ui.common.TrackMiniTraySheet
 import com.lastwave.app.ui.common.adaptiveContentWidth
 import com.lastwave.app.ui.shell.FloatingNavDefaults
 import com.lastwave.app.ui.theme.ArtworkShape
 import com.lastwave.app.ui.theme.ExpressivePillShape
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -168,8 +167,8 @@ internal object PlaylistSortMemory {
     private const val PREFS = "playlist_track_sort"
 
     fun load(context: android.content.Context, playlistId: Long): Pair<PlaylistTrackSort, Boolean> {
-        val raw = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-            .getString(playlistId.toString(), null)
+        val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        val raw = prefs.getString(playlistId.toString(), null)
             ?: return PlaylistTrackSort.CUSTOM to true
         val sort = PlaylistTrackSort.entries.firstOrNull { it.name == raw.substringBefore(':') }
             ?: return PlaylistTrackSort.CUSTOM to true
@@ -178,17 +177,11 @@ internal object PlaylistSortMemory {
 
     fun save(context: android.content.Context, playlistId: Long, sort: PlaylistTrackSort, ascending: Boolean) {
         val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit()
-        if (sort == PlaylistTrackSort.CUSTOM && ascending) {
-            prefs.remove(playlistId.toString())
-        } else {
-            prefs.putString(playlistId.toString(), "${sort.name}:${if (ascending) "asc" else "desc"}")
-        }
+        val serialized = "${sort.name}:${if (ascending) "asc" else "desc"}"
+        prefs.putString(playlistId.toString(), serialized)
         prefs.apply()
     }
 }
-
-private fun formatDate(millis: Long): String =
-    SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(millis))
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -202,7 +195,7 @@ fun PlaylistDetailScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val musicPlayer = com.lastwave.app.ui.player.LocalMusicPlayer.current
-    val playbackState by musicPlayer.chromeState.collectAsStateWithLifecycle()
+    val playbackState by musicPlayer.listPlaybackState.collectAsStateWithLifecycle()
 
     LaunchedEffect(playlistId) {
         viewModel.loadDetail(playlistId)
@@ -226,18 +219,50 @@ fun PlaylistDetailScreen(
     val playlist = currentFound ?: cachedPlaylist
 
     if (playlist == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            ExpressiveLoadingIndicator(message = "Loading playlist...")
+        if (state.isDetailLoading) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                ExpressiveLoadingIndicator(message = stringResource(com.lastwave.app.R.string.pd_loading))
+            }
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text(
+                        stringResource(com.lastwave.app.R.string.pd_empty),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.material3.Button(onClick = onBack) {
+                        Text(stringResource(com.lastwave.app.R.string.pd_back_cd))
+                    }
+                }
+            }
         }
         return
     }
 
-    val isThisPlaylistPlaying = playbackState.isPlaying && playbackState.sourceLabel == playlist.title
-    val localSongsViewModel: LocalSongsViewModel = hiltViewModel()
-    val localFolders by localSongsViewModel.folders.collectAsStateWithLifecycle()
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) localSongsViewModel.addFolder(uri)
+    if (state.isDetailLoading && playlist.tracks.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ExpressiveLoadingIndicator(message = stringResource(com.lastwave.app.R.string.pd_loading))
+        }
+        return
     }
+
+    if (playlist.mode == LOCAL_SONGS_MODE) {
+        LocalMusicHub(
+            playlist = playlist,
+            onBack = onBack,
+        )
+        return
+    }
+
+    val currentSourceLabel = playlist.title
+
+    val isThisPlaylistPlaying = playbackState.isPlaying &&
+        playbackState.sourceLabel == playlist.title
+
     var coverEditorOpen by remember { mutableStateOf(false) }
     var coverPickerPending by remember { mutableStateOf(false) }
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -250,7 +275,8 @@ fun PlaylistDetailScreen(
         coverPickerPending = false
     }
 
-    var menuTarget by remember { mutableStateOf<GeneratedTrack?>(null) }
+    var menuTarget by remember { mutableStateOf<Pair<Int, GeneratedTrack>?>(null) }
+    var miniTrayTarget by remember { mutableStateOf<TrackMiniTrayData?>(null) }
     var overflowMenuOpen by remember { mutableStateOf(false) }
     val syncedPlaylistIds by viewModel.syncedPlaylistIds.collectAsStateWithLifecycle()
     var sortMenuOpen by remember { mutableStateOf(false) }
@@ -263,35 +289,21 @@ fun PlaylistDetailScreen(
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
 
-    val displayTracks = remember(playlist.tracks, currentSort, sortAscending, searchQuery) {
-        val sorted = when (currentSort) {
-            PlaylistTrackSort.CUSTOM -> if (sortAscending) playlist.tracks else playlist.tracks.reversed()
-            PlaylistTrackSort.DATE_ADDED -> if (sortAscending) playlist.tracks else playlist.tracks.reversed()
-            PlaylistTrackSort.NAME -> if (sortAscending) {
-                playlist.tracks.sortedBy { it.name.lowercase() }
-            } else {
-                playlist.tracks.sortedByDescending { it.name.lowercase() }
-            }
-            PlaylistTrackSort.ARTIST -> if (sortAscending) {
-                playlist.tracks.sortedBy { it.artist.lowercase() }
-            } else {
-                playlist.tracks.sortedByDescending { it.artist.lowercase() }
-            }
-            PlaylistTrackSort.PLAY_TIME -> if (sortAscending) {
-                playlist.tracks.sortedBy { it.playcount ?: it.listeners ?: 0L }
-            } else {
-                playlist.tracks.sortedByDescending { it.playcount ?: it.listeners ?: 0L }
-            }
-        }
-        if (searchQuery.isNotBlank()) {
-            val q = searchQuery.lowercase()
-            sorted.filter { it.name.lowercase().contains(q) || it.artist.lowercase().contains(q) }
-        } else {
-            sorted
-        }
+    val isLikedPlaylist = playlist.mode == LIKED_SONGS_MODE ||
+        playlist.title.equals("Liked Songs", ignoreCase = true) ||
+        playlist.remotePlaylistId?.let(com.lastwave.app.data.playlist.PlaylistImportManager::isYtLikedId) == true
+    val displayTrackIndices = remember(playlist.tracks, playlist.remotePlaylistId, playlist.mode, currentSort, sortAscending, searchQuery) {
+        playlistTrackDisplayIndices(
+            playlist.tracks, playlist.tracks, currentSort, sortAscending, searchQuery,
+            newestFirst = isLikedPlaylist,
+        )
+    }
+    val displayTracks = remember(playlist.tracks, displayTrackIndices) {
+        displayTrackIndices.map { playlist.tracks[it] }
     }
 
     val listState = rememberLazyListState()
+
     val dragScope = rememberCoroutineScope()
     var draggingIndex by remember(playlistId) { mutableIntStateOf(-1) }
     var dragOffsetY by remember(playlistId) { mutableFloatStateOf(0f) }
@@ -309,7 +321,8 @@ fun PlaylistDetailScreen(
     val reorderEnabled = !isReorderLocked &&
         !playlist.isYouTubeOnly &&
         currentSort == PlaylistTrackSort.CUSTOM &&
-        sortAscending
+        sortAscending &&
+        searchQuery.isBlank()
     // Stable content keys aligned to the DISPLAYED order (not playlist.tracks
     // order) so animateItem() never sees duplicate or shifting keys at the
     // scroll edge. The old code built keys from playlist.tracks but consumed
@@ -330,26 +343,22 @@ fun PlaylistDetailScreen(
             "$base#$n"
         }
     }
-    LaunchedEffect(playlist.tracks.size, displayTracks.size) {
-        if (draggingIndex < 0 || draggingIndex >= displayTracks.size) {
+    // Items before the first track in the list (hero + VU + optional reorder hint).
+    val trackHeaderCount = 2 +
+        if (!isReorderLocked && !reorderEnabled && !playlist.isYouTubeOnly && displayTracks.size > 1) 1 else 0
+    // "Play" starts the first displayed row (sort/filter applied): warm the
+    // opening rows while the user looks. Local files are skipped downstream.
+    val openingKeys = displayKeys.take(6)
+    LaunchedEffect(openingKeys) {
+        musicPlayer.warmLikelyPlays(displayTracks.take(6).map(GeneratedTrack::toPlayableTrack))
+    }
+    LaunchedEffect(playlist.tracks.size, displayTracks.size, reorderEnabled) {
+        if (!reorderEnabled || draggingIndex < 0 || draggingIndex >= displayTracks.size) {
             cancelEdgeScroll()
             draggingIndex = -1
             dragOffsetY = 0f
         }
     }
-    LaunchedEffect(currentSort, isReorderLocked) {
-        draggingIndex = -1
-        dragOffsetY = 0f
-    }
-    // pointerInput(stableKey) below does NOT restart when the list reorders,
-    // so its onDrag closure must not capture displayKeys/displayTracks directly:
-    // after the first move that snapshot is stale and the drag can only bounce
-    // between two neighbours. rememberUpdatedState keeps the closure reading
-    // the latest list so the held item travels the full distance. Key-based
-    // lookup also avoids header-offset assumptions (hero + VU + hint items
-    // shift lazy indices, so index arithmetic like source+1 is fragile).
-    val latestDisplayKeys by rememberUpdatedState(displayKeys)
-    val latestDisplayCount by rememberUpdatedState(displayTracks.size)
     val scrollOffset by remember {
         derivedStateOf {
             if (listState.firstVisibleItemIndex == 0) {
@@ -365,7 +374,7 @@ fun PlaylistDetailScreen(
     // Pinned VU copy (fixed overlay below the back-arrow top bar) takes over
     // as soon as the hero scrolls off (inline VU is at index 1). A LazyColumn
     // stickyHeader would pin to y=0, behind the status bar / over the back
-    // arrow — the overlay Column below pins under the top bar by construction.
+    // arrow - the overlay Column below pins under the top bar by construction.
     // NOTE: must be >= 1 (not > 1): with > 1 there is a dead zone where the
     // inline VU sits at y=0 hidden behind the top bar while the pinned copy
     // is still hidden.
@@ -424,13 +433,13 @@ fun PlaylistDetailScreen(
                 top = 0.dp,
                 bottom = FloatingNavDefaults.contentBottomPadding(),
             ),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(GroupGap),
             modifier = Modifier
                 .fillMaxSize()
                 .adaptiveContentWidth(maxWidth = 860.dp)
                 .align(Alignment.TopCenter),
         ) {
-            // Hero Header Section (picture + title + actions scroll away)
+            // Hero Header Section
             item(key = "hero_section") {
                 Column(
                     modifier = Modifier
@@ -470,24 +479,34 @@ fun PlaylistDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Circular Shuffle Button
+                        // Circular Shuffle Button with M3 Expressive shape-morphing
                         FilledTonalIconButton(
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                if (isThisPlaylistPlaying) {
-                                    musicPlayer.toggleShuffle()
-                                } else if (displayTracks.isNotEmpty()) {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                if (displayTracks.isNotEmpty()) {
                                     val playableTracks = displayTracks.map(GeneratedTrack::toPlayableTrack)
-                                    val randomIndex = playableTracks.indices.random()
+                                    val current = playbackState.current
+                                    val currentIndex = if (current != null) {
+                                        playableTracks.indexOfFirst {
+                                            it.title.equals(current.title, ignoreCase = true) &&
+                                                it.artist.equals(current.artist, ignoreCase = true)
+                                        }
+                                    } else -1
+                                    val candidates = if (playableTracks.size > 1 && currentIndex >= 0) {
+                                        playableTracks.indices.filter { it != currentIndex }
+                                    } else {
+                                        playableTracks.indices.toList()
+                                    }
+                                    val nextIndex = candidates.randomOrNull() ?: 0
                                     musicPlayer.playQueue(
                                         playableTracks,
-                                        startIndex = randomIndex,
-                                        sourceLabel = playlist.title,
+                                        startIndex = nextIndex,
+                                        sourceLabel = currentSourceLabel,
                                         startShuffled = true,
                                     )
                                 }
                             },
-                            shape = CircleShape,
+                            shapes = IconButtonDefaults.shapes(),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = if (isThisPlaylistPlaying && playbackState.shuffleEnabled) {
                                     MaterialTheme.colorScheme.primary
@@ -502,30 +521,21 @@ fun PlaylistDetailScreen(
                             ),
                             modifier = Modifier.size(50.dp),
                         ) {
-                            Icon(Icons.Filled.Shuffle, contentDescription = stringResource(com.lastwave.app.R.string.pd_shuffle_cd), modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(com.lastwave.app.R.string.pd_shuffle_cd), modifier = Modifier.size(22.dp))
                         }
-                        // Prominent Center Play / Playing Pill Button with Spring Physics
-                        val playInteractionSource = remember { MutableInteractionSource() }
-                        val isPlayPressed by playInteractionSource.collectIsPressedAsState()
-                        val playScale by animateFloatAsState(
-                            targetValue = if (isPlayPressed) 0.92f else 1f,
-                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                            label = "heroPlayScale",
-                        )
-
+                        // Prominent Center Play / Playing Pill Button with M3 Expressive shape-morphing
                         Button(
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                if (playlist.tracks.isNotEmpty()) {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                if (displayTracks.isNotEmpty()) {
                                     musicPlayer.playQueue(
                                         displayTracks.map(GeneratedTrack::toPlayableTrack),
                                         startIndex = 0,
-                                        sourceLabel = playlist.title,
+                                        sourceLabel = currentSourceLabel,
                                     )
                                 }
                             },
-                            interactionSource = playInteractionSource,
-                            shape = CircleShape,
+                            shapes = ButtonDefaults.shapes(),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -533,14 +543,10 @@ fun PlaylistDetailScreen(
                             elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp, pressedElevation = 8.dp),
                             modifier = Modifier
                                 .height(50.dp)
-                                .padding(horizontal = 4.dp)
-                                .graphicsLayer {
-                                    scaleX = playScale
-                                    scaleY = playScale
-                                },
+                                .padding(horizontal = 4.dp),
                         ) {
                             Icon(
-                                if (isThisPlaylistPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                if (isThisPlaylistPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = null,
                                 modifier = Modifier.size(26.dp),
                             )
@@ -554,18 +560,16 @@ fun PlaylistDetailScreen(
                         // Locate current song
                         FilledTonalIconButton(
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                 val playingTrack = playbackState.current
                                 if (playingTrack != null && isThisPlaylistPlaying) {
                                     val index = displayTracks.indexOfFirst { it.name.equals(playingTrack.title, ignoreCase = true) && it.artist.equals(playingTrack.artist, ignoreCase = true) }
                                     if (index >= 0) {
-                                        // Hero, VU and optional reorder hint precede the tracks.
-                                        val offset = 2 + if (!isReorderLocked && !reorderEnabled && !playlist.isYouTubeOnly && displayTracks.size > 1) 1 else 0
-                                        dragScope.launch { listState.animateScrollToItem(index + offset) }
+                                        dragScope.launch { listState.animateScrollToItem(index + trackHeaderCount) } // hero + VU (+ hint)
                                     }
                                 }
                             },
-                            shape = CircleShape,
+                            shapes = IconButtonDefaults.shapes(),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                             ),
@@ -575,14 +579,9 @@ fun PlaylistDetailScreen(
                         }
                     }
 
-                    if (playlist.mode == LOCAL_SONGS_MODE && localFolders.isEmpty() && playlist.tracks.isEmpty()) {
-                        Spacer(Modifier.height(14.dp))
-                        LocalSongsPanel(trackCount = playlist.tracks.size, viewModel = localSongsViewModel)
-                    }
-
                     Spacer(Modifier.height(18.dp))
 
-                    // Sort Filter Pill & Lock Icon Row (Custom order, Date added, Name, Artist, Play time)
+                        // Sort Filter Pill & Lock Icon Row (Custom order, Date added, Name, Artist, Play time)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -593,7 +592,7 @@ fun PlaylistDetailScreen(
                         Box {
                             Surface(
                                 onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                     sortMenuOpen = true
                                 },
                                 shape = RoundedCornerShape(50),
@@ -612,7 +611,7 @@ fun PlaylistDetailScreen(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Icon(
-                                        imageVector = if (sortAscending) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
+                                        imageVector = if (sortAscending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -646,9 +645,9 @@ fun PlaylistDetailScreen(
                                                 Spacer(Modifier.width(16.dp))
                                                 Icon(
                                                     imageVector = when {
-                                                        isSelected && !sortAscending -> Icons.Filled.ArrowDownward
-                                                        isSelected && sortAscending -> Icons.Filled.ArrowUpward
-                                                        else -> Icons.Filled.SwapVert
+                                                        isSelected && !sortAscending -> Icons.Rounded.ArrowDownward
+                                                        isSelected && sortAscending -> Icons.Rounded.ArrowUpward
+                                                        else -> Icons.Rounded.SwapVert
                                                     },
                                                     contentDescription = null,
                                                     tint = if (isSelected) {
@@ -661,12 +660,12 @@ fun PlaylistDetailScreen(
                                             }
                                         },
                                         onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                             if (currentSort == option) {
                                                 sortAscending = !sortAscending
                                             } else {
                                                 currentSort = option
-                                                sortAscending = option != PlaylistTrackSort.PLAY_TIME
+                                                sortAscending = option != PlaylistTrackSort.DATE_ADDED
                                             }
                                             PlaylistSortMemory.save(context, playlistId, currentSort, sortAscending)
                                             sortMenuOpen = false
@@ -692,13 +691,13 @@ fun PlaylistDetailScreen(
                             )
                             IconButton(
                                 onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                     viewModel.toggleReorderLocked(playlistId)
                                 },
                                 modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
-                                    imageVector = if (isReorderLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                                    imageVector = if (isReorderLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                                     contentDescription = if (isReorderLocked) stringResource(com.lastwave.app.R.string.pd_reorder_locked_cd) else stringResource(com.lastwave.app.R.string.pd_reorder_unlocked_cd),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp),
@@ -716,11 +715,11 @@ fun PlaylistDetailScreen(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             placeholder = { Text(stringResource(com.lastwave.app.R.string.pd_search_hint)) },
-                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                             trailingIcon = {
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Filled.Close, contentDescription = stringResource(com.lastwave.app.R.string.pd_clear_search_cd))
+                                        Icon(Icons.Rounded.Close, contentDescription = stringResource(com.lastwave.app.R.string.pd_clear_search_cd))
                                     }
                                 }
                             },
@@ -776,7 +775,10 @@ fun PlaylistDetailScreen(
                 if (!isReorderLocked && !reorderEnabled && !playlist.isYouTubeOnly && displayTracks.size > 1) {
                     item(key = "reorder_sort_hint", contentType = "hint") {
                         Text(
-                            stringResource(com.lastwave.app.R.string.pd_reorder_hint),
+                            stringResource(
+                                if (searchQuery.isNotBlank()) com.lastwave.app.R.string.playlist_rearrange_clear_search
+                                else com.lastwave.app.R.string.pd_reorder_hint,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -786,7 +788,8 @@ fun PlaylistDetailScreen(
                 itemsIndexed(
                     items = displayTracks,
                     key = { index, track ->
-                        displayKeys.getOrNull(index) ?: "pos_${track.url.ifBlank { "${track.name}_${track.artist}" }}_$index"
+                        val origIdx = displayTrackIndices.getOrElse(index) { index }
+                        "track_${origIdx}_${track.url.ifBlank { "${track.name}_${track.artist}" }}"
                     },
                     contentType = { _, _ -> "playlist_track" },
                 ) { index, track ->
@@ -794,7 +797,9 @@ fun PlaylistDetailScreen(
                         playbackState.current?.title.equals(track.name, ignoreCase = true) &&
                         playbackState.current?.artist.equals(track.artist, ignoreCase = true)
                     val isDragging = reorderEnabled && index == draggingIndex
-                    val stableKey = displayKeys.getOrNull(index) ?: "pos_${track.url.ifBlank { "${track.name}_${track.artist}" }}_$index"
+                    val origIdx = displayTrackIndices.getOrElse(index) { index }
+                    val stableKey = "track_${origIdx}_${track.url.ifBlank { "${track.name}_${track.artist}" }}"
+                    val rowPosition = groupPositionFor(index, displayTracks.size)
 
                     Box(
                         modifier = Modifier
@@ -810,11 +815,11 @@ fun PlaylistDetailScreen(
                             },
                     ) {
                         NativeTrackRow(
-                            index = index + 1,
                             track = track,
+                            position = rowPosition,
                             isPlaying = isPlayingThisSong,
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                 if (displayTracks.isEmpty()) return@NativeTrackRow
                                 // index is from composition time; the list can
                                 // shrink (remove/move) before the tap lands —
@@ -830,15 +835,35 @@ fun PlaylistDetailScreen(
                                 }
                             },
                             onMenu = {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                menuTarget = displayTrackIndices[index] to track
+                            },
+                            onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menuTarget = track
+                                val safeIndex = index.coerceIn(displayTracks.indices)
+                                miniTrayTarget = TrackMiniTrayData(
+                                    title = track.name,
+                                    artist = track.artist,
+                                    album = track.album,
+                                    artworkUrl = track.artworkUrl,
+                                    videoId = track.youtubeVideoIdOrNull(),
+                                    sourceLabel = playlist.title,
+                                    onPlay = {
+                                        musicPlayer.playQueue(
+                                            displayTracks.map(GeneratedTrack::toPlayableTrack),
+                                            startIndex = safeIndex,
+                                            sourceLabel = playlist.title,
+                                            startShuffled = playbackState.shuffleEnabled,
+                                        )
+                                    },
+                                )
                             },
                             dragHandle = if (!reorderEnabled) {
                                 null
                             } else {
                                 {
                                     Icon(
-                                        Icons.Filled.DragHandle,
+                                        Icons.Rounded.DragHandle,
                                         stringResource(com.lastwave.app.R.string.queue_drag_hint),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDragging) 1f else 0.6f),
                                         modifier = Modifier
@@ -883,30 +908,22 @@ fun PlaylistDetailScreen(
                                                         val visible = runCatching { layoutInfo.visibleItemsInfo }.getOrNull()
                                                             ?: return@detectDragGestures
                                                         if (visible.isEmpty()) return@detectDragGestures
-                                                        // Key-based lookup (no header-offset assumptions: hero,
-                                                        // VU meter and the sort-hint items shift lazy indices).
-                                                        // latestDisplayKeys: pointerInput(stableKey) outlives
-                                                        // recompositions, so the captured displayKeys would be
-                                                        // stale after the first move and the drag could only
-                                                        // bounce between two neighbours.
-                                                        val keys = latestDisplayKeys
-                                                        val count = latestDisplayCount
-                                                        val sourceKey = keys.getOrNull(source)
-                                                            ?: return@detectDragGestures
                                                         val draggedInfo = visible
-                                                            .firstOrNull { it.key == sourceKey }
+                                                            .firstOrNull { it.index == source + trackHeaderCount }
                                                             ?: return@detectDragGestures
                                                         val draggedCenter = draggedInfo.offset + draggedInfo.size / 2 + dragOffsetY.toInt()
+                                                        // trackHeaderCount offsets the hero + VU (+ hint) items before the tracks.
                                                         val target = visible.firstOrNull { info ->
-                                                            info.key != sourceKey &&
+                                                            val trackIndex = info.index - trackHeaderCount
+                                                            info.index != source + trackHeaderCount &&
+                                                                trackIndex in displayTracks.indices &&
                                                                 draggedCenter in info.offset..(info.offset + info.size)
-                                                        }?.key?.let(keys::indexOf)?.takeIf { it >= 0 }
-                                                        if (target != null && target != source && target in 0 until count) {
+                                                        }?.index?.minus(trackHeaderCount)
+                                                        if (target != null && target != source && target in displayTracks.indices) {
                                                             runCatching { viewModel.moveTrack(playlistId, source, target) }
-                                                            val targetKey = keys.getOrNull(target)
                                                             val targetInfo = runCatching {
                                                                 listState.layoutInfo.visibleItemsInfo
-                                                                    .firstOrNull { it.key == targetKey }
+                                                                    .firstOrNull { it.index == target + trackHeaderCount }
                                                             }.getOrNull()
                                                             if (targetInfo != null) {
                                                                 dragOffsetY += (draggedInfo.offset - targetInfo.offset).toFloat()
@@ -980,7 +997,10 @@ fun PlaylistDetailScreen(
             ) {
                 // Circular back button
                 IconButton(
-                    onClick = onBack,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        onBack()
+                    },
                     modifier = Modifier
                         .size(42.dp)
                         .background(
@@ -989,7 +1009,7 @@ fun PlaylistDetailScreen(
                         ),
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
+                        Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = stringResource(com.lastwave.app.R.string.pd_back_cd),
                         tint = if (showScrolledHeader) MaterialTheme.colorScheme.onSurface else Color.White,
                         modifier = Modifier.size(22.dp),
@@ -1036,13 +1056,12 @@ fun PlaylistDetailScreen(
                 ) {
                     FilledTonalIconButton(
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                             val playingTrack = playbackState.current
                             if (playingTrack != null && isThisPlaylistPlaying) {
                                 val index = displayTracks.indexOfFirst { it.name.equals(playingTrack.title, ignoreCase = true) && it.artist.equals(playingTrack.artist, ignoreCase = true) }
                                 if (index >= 0) {
-                                    val offset = 2 + if (!isReorderLocked && !reorderEnabled && !playlist.isYouTubeOnly && displayTracks.size > 1) 1 else 0
-                                    dragScope.launch { listState.animateScrollToItem(index + offset) }
+                                    dragScope.launch { listState.animateScrollToItem(index + trackHeaderCount) }
                                 }
                             }
                         },
@@ -1066,14 +1085,14 @@ fun PlaylistDetailScreen(
                     Row {
                         IconButton(
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                 isSearchActive = !isSearchActive
                                 if (!isSearchActive) searchQuery = ""
                             },
                             modifier = Modifier.size(42.dp),
                         ) {
                             Icon(
-                                Icons.Filled.Search,
+                                Icons.Rounded.Search,
                                 contentDescription = stringResource(com.lastwave.app.R.string.pd_search_cd),
                                 tint = if (isSearchActive) MaterialTheme.colorScheme.primary else if (showScrolledHeader) MaterialTheme.colorScheme.onSurface else Color.White,
                             )
@@ -1081,13 +1100,13 @@ fun PlaylistDetailScreen(
                         Box {
                             IconButton(
                                 onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                     overflowMenuOpen = true
                                 },
                                 modifier = Modifier.size(42.dp),
                             ) {
                                 Icon(
-                                    Icons.Filled.MoreVert,
+                                    Icons.Rounded.MoreVert,
                                     contentDescription = stringResource(com.lastwave.app.R.string.pd_options_cd),
                                     tint = if (showScrolledHeader) MaterialTheme.colorScheme.onSurface else Color.White,
                                 )
@@ -1101,38 +1120,45 @@ fun PlaylistDetailScreen(
                             tonalElevation = 6.dp,
                             shadowElevation = 12.dp,
                         ) {
+                            if (!playlist.isYouTubeOnly) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(com.lastwave.app.R.string.playlist_rearrange_songs)) },
+                                    leadingIcon = { Icon(Icons.Rounded.DragHandle, contentDescription = null) },
+                                    enabled = playlist.tracks.size > 1,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                        currentSort = PlaylistTrackSort.CUSTOM
+                                        sortAscending = true
+                                        PlaylistSortMemory.save(context, playlistId, currentSort, sortAscending)
+                                        searchQuery = ""
+                                        isSearchActive = false
+                                        if (isReorderLocked) viewModel.toggleReorderLocked(playlistId)
+                                        overflowMenuOpen = false
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(if (playlist.isPinned) stringResource(com.lastwave.app.R.string.pd_unpin) else stringResource(com.lastwave.app.R.string.pd_pin_top)) },
-                                leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
                                 onClick = {
                                     viewModel.togglePinned(playlistId)
                                     overflowMenuOpen = false
                                 },
                             )
-                            val isLocalSongs = playlist.mode == LOCAL_SONGS_MODE
-                            if (isLocalSongs) DropdownMenuItem(
-                                text = { Text("Change selected folder") },
-                                leadingIcon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    folderPicker.launch(null)
-                                    overflowMenuOpen = false
-                                },
-                            )
-                            if (!isLocalSongs) DropdownMenuItem(
+                            DropdownMenuItem(
                                 text = { Text(stringResource(com.lastwave.app.R.string.pl_download_all)) },
-                                leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                 onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                     viewModel.downloadPlaylist(playlistId)
                                     overflowMenuOpen = false
                                 },
                             )
-                            if (!isLocalSongs) DropdownMenuItem(
+                            DropdownMenuItem(
                                 text = { Text(stringResource(com.lastwave.app.R.string.pd_cancel_downloads)) },
-                                leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
                                 onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                     viewModel.cancelPlaylistDownloads(playlistId)
                                     overflowMenuOpen = false
                                 },
@@ -1140,14 +1166,14 @@ fun PlaylistDetailScreen(
                             if (playlist.isYouTubeOnly) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(com.lastwave.app.R.string.pl_make_local)) },
-                                    leadingIcon = { Icon(Icons.Filled.BookmarkAdd, contentDescription = null) },
+                                    leadingIcon = { Icon(Icons.Rounded.BookmarkAdd, contentDescription = null) },
                                     onClick = {
                                         viewModel.makeLocal(playlistId)
                                         overflowMenuOpen = false
                                     },
                                 )
                             } else {
-                                if (playlist.mode != LIKED_SONGS_MODE && !isLocalSongs) {
+                                if (playlist.mode != LIKED_SONGS_MODE) {
                                     DropdownMenuItem(
                                         text = {
                                             Text(
@@ -1157,14 +1183,14 @@ fun PlaylistDetailScreen(
                                         },
                                         leadingIcon = {
                                             Icon(
-                                                Icons.Filled.Refresh,
+                                                Icons.Rounded.Refresh,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
                                             )
                                         },
                                         enabled = state.regeneratingId == null,
                                         onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                             viewModel.regenerate(playlistId) { newId ->
                                                 onOpenPlaylist?.invoke(newId)
                                             }
@@ -1174,7 +1200,7 @@ fun PlaylistDetailScreen(
                                 }
                                 DropdownMenuItem(
                                     text = { Text(stringResource(com.lastwave.app.R.string.pd_change_cover)) },
-                                    leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
+                                    leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
                                     onClick = {
                                         coverEditorOpen = true
                                         overflowMenuOpen = false
@@ -1183,7 +1209,7 @@ fun PlaylistDetailScreen(
                                 if (playlist.mode != LIKED_SONGS_MODE) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(com.lastwave.app.R.string.pl_rename_title)) },
-                                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
                                         onClick = {
                                             viewModel.requestRename(playlistId)
                                             overflowMenuOpen = false
@@ -1193,38 +1219,38 @@ fun PlaylistDetailScreen(
                             }
                             DropdownMenuItem(
                                 text = { Text(stringResource(com.lastwave.app.R.string.pd_export_share)) },
-                                leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
                                 onClick = {
                                     viewModel.openExportSheet(playlistId)
                                     overflowMenuOpen = false
                                 },
                             )
-                            if (!playlist.isYouTubeOnly && !isLocalSongs) {
+                            if (!playlist.isYouTubeOnly) {
                                 val isSyncedToYt = syncedPlaylistIds == null || playlistId in (syncedPlaylistIds ?: emptySet())
                                 DropdownMenuItem(
                                     text = { Text(if (isSyncedToYt) stringResource(com.lastwave.app.R.string.pd_syncing_yt) else stringResource(com.lastwave.app.R.string.pd_sync_yt)) },
                                     leadingIcon = {
                                         Icon(
-                                            Icons.Filled.CloudSync,
+                                            Icons.Rounded.CloudSync,
                                             contentDescription = null,
                                             tint = if (isSyncedToYt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     },
                                     onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                         viewModel.toggleYtSync(playlistId)
                                         overflowMenuOpen = false
                                     },
                                 )
                             }
-                                if (!isLocalSongs) DropdownMenuItem(
-                                    text = { Text(stringResource(com.lastwave.app.R.string.pd_delete_item), color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                    onClick = {
-                                        viewModel.requestDelete(playlistId)
-                                        overflowMenuOpen = false
-                                    },
-                                )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(com.lastwave.app.R.string.pd_delete_item), color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = {
+                                    viewModel.requestDelete(playlistId)
+                                    overflowMenuOpen = false
+                                },
+                            )
                         }
                     }
                     }
@@ -1417,20 +1443,16 @@ fun PlaylistDetailScreen(
     }
 
     // Track Context Menu
-    menuTarget?.let { track ->
+    menuTarget?.let { (sourceIndex, track) ->
         TrackContextMenuSheet(
             target = TrackMenuTarget.Track(track.name, track.artist, track.url),
-            capabilities = TrackMenuCapabilities(showCopyActions = true, showDeleteScrobble = true),
+            capabilities = TrackMenuCapabilities(showDeleteScrobble = true, showRecommendationExclusion = true),
             // Keep the file path so menu actions play / add the local copy.
             playableTrack = track.takeIf { it.isLocalFile() }?.toPlayableTrack(),
             playbackSourceLabel = playlist.title,
             onDismiss = { menuTarget = null },
             onRemoveFromPlaylist = {
-                val realIndex = playlist.tracks.indexOfFirst {
-                    (it.url.isNotBlank() && it.url == track.url) ||
-                        (it.name.equals(track.name, ignoreCase = true) && it.artist.equals(track.artist, ignoreCase = true))
-                }
-                if (realIndex >= 0) {
+                selectedPlaylistTrackIndex(playlist.tracks, sourceIndex, track)?.let { realIndex ->
                     viewModel.removeTrack(playlistId, realIndex)
                 }
             },
@@ -1438,194 +1460,61 @@ fun PlaylistDetailScreen(
             onRefreshArtwork = { viewModel.refreshArtwork(track.name, track.artist) },
         )
     }
+
+    miniTrayTarget?.let { trayData ->
+        TrackMiniTraySheet(
+            data = trayData,
+            onDismiss = { miniTrayTarget = null },
+        )
+    }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun NativeTrackRow(
-    index: Int,
     track: GeneratedTrack,
+    position: GroupPosition,
     isPlaying: Boolean,
     onClick: () -> Unit,
     onMenu: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     dragHandle: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val rowScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "rowPress",
-    )
-    val rowBackground by animateColorAsState(
-        targetValue = if (isPlaying) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent,
-        animationSpec = tween(350),
-        label = "rowBg",
-    )
-
-    val rowModifier = if (isPlaying) {
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                    ),
-                ),
-            )
-            .graphicsLayer {
-                scaleX = rowScale
-                scaleY = rowScale
-            }
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .graphicsLayer {
-                scaleX = rowScale
-                scaleY = rowScale
-            }
-    }
-
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color.Transparent,
-        modifier = rowModifier,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Clickable content area (excludes drag handle + menu so a
-            // long-press on the handle starts a drag instead of the popup menu).
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .combinedClickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = onClick,
-                        onLongClick = onMenu,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-            // Track index or playing animation
-            Box(
-                modifier = Modifier.widthIn(min = 24.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    text = "$index",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.outline,
-                    maxLines = 1,
-                    overflow = TextOverflow.Visible,
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-            Box(Modifier.size(48.dp).clip(ArtworkShape)) {
+    ExpressiveGroupTrackRow(
+        title = track.name,
+        subtitle = listOfNotNull(track.artist.takeIf(String::isNotBlank), track.album?.takeIf(String::isNotBlank))
+            .joinToString(" \u2022 ")
+            .ifBlank { track.artist },
+        position = position,
+        isPlaying = isPlaying,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier,
+        leading = {
+            Box(modifier = Modifier.size(52.dp)) {
                 ArtworkImage(
                     name = track.name,
                     artist = track.artist,
                     embeddedUrl = track.artworkUrl,
-                    fallbackIcon = Icons.Filled.MusicNote,
-                    modifier = Modifier.fillMaxSize(),
+                    fallbackIcon = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
                 )
                 if (isPlaying) {
                     com.lastwave.app.ui.player.PlayingWaveBars(
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp).size(24.dp, 18.dp),
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).size(24.dp, 18.dp),
                     )
                 }
             }
-
-            Spacer(Modifier.width(14.dp))
-
-            // Title & Artist
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = track.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = track.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            // Now Playing badge if active
-            if (isPlaying) {
-                val transition = rememberInfiniteTransition(label = "nowPlayingAnim")
-                val pulseScale by transition.animateFloat(
-                    initialValue = 1.0f,
-                    targetValue = 1.06f,
-                    animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Reverse),
-                    label = "pulseScale",
-                )
-                val dotAlpha by transition.animateFloat(
-                    initialValue = 0.45f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Reverse),
-                    label = "dotAlpha",
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    tonalElevation = 4.dp,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = pulseScale
-                        scaleY = pulseScale
-                    },
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .graphicsLayer { alpha = dotAlpha }
-                                .background(MaterialTheme.colorScheme.onPrimary, CircleShape),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "Now Playing",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    }
-                }
-                Spacer(Modifier.width(4.dp))
-            }
-            }
-
-            // Drag handle (only when reorder is enabled by the caller)
-            dragHandle?.invoke()
-            // Options menu button
-            IconButton(
-                onClick = onMenu,
-                modifier = Modifier.size(36.dp),
+        },
+        trailing = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    contentDescription = stringResource(com.lastwave.app.R.string.pd_song_options_cd),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                    modifier = Modifier.size(18.dp),
-                )
+                dragHandle?.invoke()
+                OverflowMenuButton(onClick = onMenu)
             }
-        }
-    }
+        },
+    )
 }

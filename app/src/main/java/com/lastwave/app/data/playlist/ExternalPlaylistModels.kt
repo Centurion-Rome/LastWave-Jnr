@@ -42,13 +42,16 @@ data class ExternalImportResult(
     val tracks: List<GeneratedTrack>,
 )
 
+/** Rows already looked up out of [total] during a running import's match pass. */
+data class MatchProgress(val done: Int, val total: Int)
+
 /** One Spotify playlist belonging to the connected Spotify user account. */
 data class SpotifyUserPlaylist(
     val id: String,
     val name: String,
     val description: String? = null,
     val artworkUrl: String? = null,
-    val trackCount: Int = 0,
+    val trackCount: Int? = null,
 )
 
 /**

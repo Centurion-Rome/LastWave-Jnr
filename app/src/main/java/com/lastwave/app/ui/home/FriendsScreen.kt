@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +30,7 @@ import com.lastwave.app.ui.common.adaptiveContentWidth
 import com.lastwave.app.ui.common.ExpressiveGroup
 import com.lastwave.app.ui.common.ExpressiveGroupTrackRow
 import com.lastwave.app.ui.common.ExpressiveHeader
+import com.lastwave.app.ui.common.GlassHeaderLayout
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
 import com.lastwave.app.ui.common.safeDrawingBottomPadding
 import com.lastwave.app.ui.common.safeHorizontalContentPadding
@@ -73,18 +74,23 @@ fun FriendsScreen(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(
+        GlassHeaderLayout(
             Modifier
                 .fillMaxSize()
                 .adaptiveContentWidth(maxWidth = 760.dp),
-        ) {
+            header = { headerModifier, headerBackdrop ->
         ExpressiveHeader(
+            modifier = headerModifier,
+            backdrop = headerBackdrop,
             title = "Friends",
             subtitle = if (friends.isNotEmpty()) "Long-press a friend to pin" else null,
             onBack = onBack,
         )
+            },
+        ) { headerInset ->
+        Column(Modifier.fillMaxSize()) {
 
-        androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+        androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp + headerInset))
 
         // Wrapped in the app's own rounded "list container" surface, same
         // idea as Home's own track list — but using a shape rounded ONLY
@@ -148,7 +154,7 @@ fun FriendsScreen(
                                         Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(Icons.Filled.AccountCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                                     }
                                 },
                             )
@@ -169,7 +175,7 @@ fun FriendsScreen(
                                             name = "friend",
                                             artist = friend.name,
                                             embeddedUrl = friend.avatarUrl,
-                                            fallbackIcon = Icons.Filled.AccountCircle,
+                                            fallbackIcon = Icons.Rounded.AccountCircle,
                                             modifier = Modifier.size(44.dp).clip(CircleShape),
                                         )
                                     } else {
@@ -177,12 +183,12 @@ fun FriendsScreen(
                                             Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Icon(Icons.Filled.AccountCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 },
                                 trailing = if (isPinned) {
-                                    { Icon(Icons.Filled.PushPin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp)) }
+                                    { Icon(Icons.Rounded.PushPin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp)) }
                                 } else null,
                             )
                         }
@@ -192,5 +198,6 @@ fun FriendsScreen(
         }
         }
     }
+        }
 }
 }

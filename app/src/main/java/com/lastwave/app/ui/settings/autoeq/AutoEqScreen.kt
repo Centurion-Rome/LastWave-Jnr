@@ -1,11 +1,18 @@
 package com.lastwave.app.ui.settings.autoeq
 
+import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,14 +29,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -42,7 +55,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -67,9 +80,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -89,15 +106,21 @@ import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.roundToInt
 
-/** Full-screen AutoEQ editor, opened from Settings → Audio. */
+/** Full-screen AutoEQ editor, opened from Settings → Audio or Player controls. */
 @Composable
-fun AutoEqDialog(onDismiss: () -> Unit) {
+fun AutoEqDialog(
+    onDismiss: () -> Unit,
+    onOpenGraphicEq: (() -> Unit)? = null,
+) {
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            AutoEqScreen(onBack = onDismiss)
+            AutoEqScreen(
+                onBack = onDismiss,
+                onOpenGraphicEq = onOpenGraphicEq,
+            )
         }
     }
 }
@@ -117,7 +140,11 @@ fun autoEqSummary(viewModel: AutoEqViewModel = hiltViewModel()): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AutoEqScreen(onBack: () -> Unit, viewModel: AutoEqViewModel = hiltViewModel()) {
+fun AutoEqScreen(
+    onBack: () -> Unit,
+    onOpenGraphicEq: (() -> Unit)? = null,
+    viewModel: AutoEqViewModel = hiltViewModel(),
+) {
     val context = LocalContext.current
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -127,8 +154,10 @@ fun AutoEqScreen(onBack: () -> Unit, viewModel: AutoEqViewModel = hiltViewModel(
     val deviceProfiles by viewModel.deviceProfiles.collectAsStateWithLifecycle()
     val deviceLabels by viewModel.deviceLabels.collectAsStateWithLifecycle()
     val autoPerDevice by viewModel.autoPerDevice.collectAsStateWithLifecycle()
+    val clipboardManager = LocalClipboardManager.current
     var searchOpen by remember { mutableStateOf(false) }
     var expandedFilter by remember { mutableStateOf(-1) }
+    var importDialogOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { res -> Toast.makeText(context, context.getString(res), Toast.LENGTH_SHORT).show() }
@@ -147,7 +176,7 @@ fun AutoEqScreen(onBack: () -> Unit, viewModel: AutoEqViewModel = hiltViewModel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_close))
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.common_close))
                 }
                 Text(
                     stringResource(R.string.autoeq_title),
@@ -157,10 +186,83 @@ fun AutoEqScreen(onBack: () -> Unit, viewModel: AutoEqViewModel = hiltViewModel(
                 )
                 Switch(checked = enabled, onCheckedChange = viewModel::setEnabled)
             }
-            if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            if (busy) LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         }
 
-        item { ProfileCard(state, onSearch = { searchOpen = true }, viewModel = viewModel) }
+        if (onOpenGraphicEq != null) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Headphones,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "AutoEQ / PEQ",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(onClick = onOpenGraphicEq),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "15-Band Graphic",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item { ProfileCard(state, busy = busy, onSearch = { searchOpen = true }, viewModel = viewModel) }
 
         item {
             SectionCard {
@@ -185,6 +287,38 @@ fun AutoEqScreen(onBack: () -> Unit, viewModel: AutoEqViewModel = hiltViewModel(
                     )
                     if (state.isCustom) {
                         AssistChip(onClick = {}, label = { Text(stringResource(R.string.autoeq_custom)) })
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    IconButton(
+                        onClick = { importDialogOpen = true },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.FileDownload,
+                            contentDescription = stringResource(R.string.autoeq_import),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val exported = viewModel.exportSettings()
+                            clipboardManager.setText(AnnotatedString(exported))
+                            Toast.makeText(context, R.string.autoeq_export_copied, Toast.LENGTH_SHORT).show()
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, exported)
+                                putExtra(Intent.EXTRA_TITLE, "ParametricEQ.txt")
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, context.getString(R.string.autoeq_export_share)))
+                        },
+                        enabled = state.settings.filters.isNotEmpty(),
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Share,
+                            contentDescription = stringResource(R.string.autoeq_export),
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
                 Text(
@@ -215,7 +349,7 @@ fun AutoEqScreen(onBack: () -> Unit, viewModel: AutoEqViewModel = hiltViewModel(
         if (state.settings.filters.isNotEmpty() && state.settings.filters.size < PeqSettings.MAX_FILTERS) {
             item {
                 OutlinedButton(onClick = { viewModel.addFilter() }, modifier = Modifier.padding(horizontal = 16.dp)) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.autoeq_add_filter))
                 }
@@ -237,7 +371,7 @@ fun AutoEqScreen(onBack: () -> Unit, viewModel: AutoEqViewModel = hiltViewModel(
                 val current = device
                 if (current != null) {
                     FilledTonalButton(onClick = { viewModel.saveForCurrentDevice() }, enabled = state.settings.filters.isNotEmpty()) {
-                        Icon(Icons.Filled.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.autoeq_devices_save, current.label), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -253,7 +387,7 @@ fun AutoEqScreen(onBack: () -> Unit, viewModel: AutoEqViewModel = hiltViewModel(
                             )
                         }
                         IconButton(onClick = { viewModel.forgetDevice(key) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.autoeq_devices_forget))
+                            Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.autoeq_devices_forget))
                         }
                     }
                 }
@@ -274,12 +408,18 @@ fun AutoEqScreen(onBack: () -> Unit, viewModel: AutoEqViewModel = hiltViewModel(
     if (searchOpen) {
         SearchSheet(viewModel = viewModel, onDismiss = { searchOpen = false })
     }
+    if (importDialogOpen) {
+        ImportPeqDialog(
+            onDismiss = { importDialogOpen = false },
+            onImport = { viewModel.importSettings(it) },
+        )
+    }
 }
 
 @Composable
 private fun profileLabel(state: AutoEqState): String {
     val name = state.entry?.name ?: stringResource(R.string.autoeq_manual)
-    return if (state.isCustom) "$name · ${stringResource(R.string.autoeq_custom)}" else name
+    return if (state.isCustom) "$name \u2022 ${stringResource(R.string.autoeq_custom)}" else name
 }
 
 @Composable
@@ -294,10 +434,11 @@ private fun SectionCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ProfileCard(state: AutoEqState, onSearch: () -> Unit, viewModel: AutoEqViewModel) {
+@OptIn(ExperimentalLayoutApi::class)
+private fun ProfileCard(state: AutoEqState, busy: Boolean, onSearch: () -> Unit, viewModel: AutoEqViewModel) {
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Headphones, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Icon(Icons.Rounded.Headphones, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -322,18 +463,23 @@ private fun ProfileCard(state: AutoEqState, onSearch: () -> Unit, viewModel: Aut
             }
         }
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onSearch) {
-                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.autoeq_choose))
             }
             if (state.isCustom && state.base != null) {
                 OutlinedButton(onClick = { viewModel.resetToProfile() }) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.autoeq_reset))
                 }
+            }
+            OutlinedButton(onClick = { viewModel.clearProfile() }, enabled = !busy) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.autoeq_reset_default))
             }
         }
     }
@@ -358,7 +504,7 @@ private fun TargetCard(state: AutoEqState, viewModel: AutoEqViewModel) {
         Box {
             OutlinedButton(onClick = { menuOpen = true }, modifier = Modifier.fillMaxWidth()) {
                 Text(currentName, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(Icons.Filled.ExpandMore, contentDescription = null)
+                Icon(Icons.Rounded.ExpandMore, contentDescription = null)
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
@@ -469,7 +615,7 @@ private fun FilterRow(
                 )
                 Switch(checked = filter.enabled, onCheckedChange = { onChange(filter.copy(enabled = it)) })
                 Icon(
-                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                     contentDescription = null,
                     modifier = Modifier.padding(start = 4.dp),
                 )
@@ -486,6 +632,110 @@ private fun FilterRow(
                             )
                         }
                     }
+                }
+
+                var freqInput by remember { mutableStateOf(filter.frequencyHz.roundToInt().toString()) }
+                LaunchedEffect(filter.frequencyHz) {
+                    val current = freqInput.toDoubleOrNull()
+                    if (current == null || kotlin.math.abs(current - filter.frequencyHz) > 0.5) {
+                        freqInput = filter.frequencyHz.roundToInt().toString()
+                    }
+                }
+
+                var gainInput by remember { mutableStateOf("%.1f".format(Locale.ROOT, filter.gainDb)) }
+                LaunchedEffect(filter.gainDb) {
+                    val current = gainInput.toDoubleOrNull()
+                    if (current == null || kotlin.math.abs(current - filter.gainDb) > 0.05) {
+                        gainInput = "%.1f".format(Locale.ROOT, filter.gainDb)
+                    }
+                }
+
+                var qInput by remember { mutableStateOf("%.2f".format(Locale.ROOT, filter.q)) }
+                LaunchedEffect(filter.q) {
+                    val current = qInput.toDoubleOrNull()
+                    if (current == null || kotlin.math.abs(current - filter.q) > 0.005) {
+                        qInput = "%.2f".format(Locale.ROOT, filter.q)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = freqInput,
+                        onValueChange = { str ->
+                            if (str.isEmpty() || str.matches(Regex("^\\d*$"))) {
+                                freqInput = str
+                                str.toDoubleOrNull()?.let {
+                                    if (it in 20.0..20000.0) onChange(filter.copy(frequencyHz = PeqMath.roundTo(it, 1.0)))
+                                }
+                            }
+                        },
+                        label = { Text(stringResource(R.string.autoeq_freq_label)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = if (filter.type.hasGain) ImeAction.Next else ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = {
+                                val fVal = freqInput.toDoubleOrNull()?.coerceIn(20.0, 20000.0) ?: filter.frequencyHz
+                                onChange(filter.copy(frequencyHz = PeqMath.roundTo(fVal, 1.0)))
+                                freqInput = fVal.roundToInt().toString()
+                            },
+                        ),
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (filter.type.hasGain) {
+                        OutlinedTextField(
+                            value = gainInput,
+                            onValueChange = { str ->
+                                if (str.isEmpty() || str == "-" || str.matches(Regex("^-?\\d*\\.?\\d*$"))) {
+                                    gainInput = str
+                                    str.toDoubleOrNull()?.let {
+                                        if (it in -24.0..24.0) onChange(filter.copy(gainDb = PeqMath.roundTo(it, 0.1)))
+                                    }
+                                }
+                            },
+                            label = { Text(stringResource(R.string.autoeq_gain_label)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
+                            keyboardActions = KeyboardActions(
+                                onNext = {
+                                    val gVal = gainInput.toDoubleOrNull()?.coerceIn(-20.0, 20.0) ?: filter.gainDb
+                                    onChange(filter.copy(gainDb = PeqMath.roundTo(gVal, 0.1)))
+                                    gainInput = "%.1f".format(Locale.ROOT, gVal)
+                                },
+                            ),
+                            textStyle = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = qInput,
+                        onValueChange = { str ->
+                            if (str.isEmpty() || str.matches(Regex("^\\d*\\.?\\d*$"))) {
+                                qInput = str
+                                str.toDoubleOrNull()?.let {
+                                    if (it in 0.05..20.0) onChange(filter.copy(q = PeqMath.roundTo(it, 0.01)))
+                                }
+                            }
+                        },
+                        label = { Text(stringResource(R.string.autoeq_q_label)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                val qVal = qInput.toDoubleOrNull()?.coerceIn(0.1, 10.0) ?: filter.q
+                                onChange(filter.copy(q = PeqMath.roundTo(qVal, 0.01)))
+                                qInput = "%.2f".format(Locale.ROOT, qVal)
+                            },
+                        ),
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
                 LogSlider(
                     label = stringResource(R.string.autoeq_frequency),
@@ -517,7 +767,7 @@ private fun FilterRow(
                     onCommit = { onChange(filter.copy(q = PeqMath.roundTo(it, 0.01))) },
                 )
                 TextButton(onClick = onDelete) {
-                    Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.autoeq_remove_filter))
                 }
@@ -554,10 +804,10 @@ private fun LogSlider(
 
 private fun summary(f: PeqFilter): String = buildString {
     append(f.type.code)
-    append(" · ")
+    append(" \u2022 ")
     append(formatHz(f.frequencyHz))
-    if (f.type.hasGain) append(" · %+.1f dB".format(Locale.ROOT, f.gainDb))
-    append(" · Q %.2f".format(Locale.ROOT, f.q))
+    if (f.type.hasGain) append(" \u2022 %+.1f dB".format(Locale.ROOT, f.gainDb))
+    append(" \u2022 Q %.2f".format(Locale.ROOT, f.q))
 }
 
 private fun formatHz(hz: Double): String =
@@ -689,7 +939,7 @@ private fun SearchSheet(viewModel: AutoEqViewModel, onDismiss: () -> Unit) {
             OutlinedTextField(
                 value = query,
                 onValueChange = viewModel::setQuery,
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 placeholder = { Text(stringResource(R.string.autoeq_search_hint)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -712,7 +962,7 @@ private fun SearchSheet(viewModel: AutoEqViewModel, onDismiss: () -> Unit) {
                 }
                 else -> Unit
             }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (busy) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 520.dp)) {
                 items(results, key = { it.encodedPath }) { entry ->
                     Column(
@@ -737,4 +987,95 @@ private fun SearchSheet(viewModel: AutoEqViewModel, onDismiss: () -> Unit) {
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+@Composable
+private fun ImportPeqDialog(
+    onDismiss: () -> Unit,
+    onImport: (String) -> Boolean,
+) {
+    var text by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val content = stream.bufferedReader().use { it.readText() }
+                    text = content
+                    error = false
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.autoeq_import_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            clipboardManager.getText()?.text?.let { clipText ->
+                                text = clipText
+                                error = false
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.autoeq_import_clipboard), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = { filePickerLauncher.launch("*/*") },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.autoeq_import_file), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = {
+                        text = it
+                        error = false
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp, max = 220.dp),
+                    placeholder = { Text(stringResource(R.string.autoeq_import_hint)) },
+                    isError = error,
+                    supportingText = if (error) {
+                        { Text(stringResource(R.string.autoeq_import_error), color = MaterialTheme.colorScheme.error) }
+                    } else null,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (onImport(text)) {
+                        onDismiss()
+                    } else {
+                        error = true
+                    }
+                },
+                enabled = text.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.autoeq_import_apply))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
+    )
 }

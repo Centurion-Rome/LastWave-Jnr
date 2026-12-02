@@ -3,10 +3,10 @@
  * @brief Direct USB audio output context for bit-perfect playback.
  *
  * Pipeline architecture:
- * - Pre-allocated ring buffer of 64 URB slots
+ * - URB ring sized from the selected USB buffer duration
  * - Each URB = 8 ISO packets (1ms of audio at high-speed)
  * - URBs complete in FIFO order (ISO_ASAP guarantees this)
- * - No malloc/free during streaming — avoids MTE pointer tag issues
+ * - URB addresses stay stable until transfers are drained
  */
 
 #pragma once
@@ -21,20 +21,6 @@
  */
 #define USB_AUDIO_PACKETS_PER_URB 8
 
-/** Keep feedback out of the shared audio submit/reap queue because concurrent
- *  ISO IN feedback URBs on the same usbdevfs fd disrupt ISO OUT timing on Android xHCI. */
-#define USB_AUDIO_ENABLE_CONTINUOUS_FEEDBACK 0
-
-/**
- * Number of URBs in the ring buffer.
- * 80 URBs ≈ 80 ms of in-flight audio at 44.1 kHz, which empirically gives
- * the xHCI host controller enough scheduling headroom to maintain
- * continuous isochronous output without underruns on commodity Android
- * SoCs. Smaller pipelines (< ~64 URBs at 44.1 kHz) trigger glitches as
- * the ring drains faster than the URB submit/reap cycle can refill it.
- */
-#define USB_AUDIO_NUM_URBS 80
-
 /**
  * Max bytes per URB data buffer.
  * Generously sized (16 KB) for 352.8/384/768 kHz 32-bit stereo and bInterval > 1
@@ -42,25 +28,11 @@
  */
 #define USB_AUDIO_URB_BUFFER_SIZE 16384
 
-/**
- * One slot in the pre-allocated URB ring buffer.
- * The URB struct and data buffer are allocated once at stream creation
- * and reused for the lifetime of the stream. This avoids all MTE
- * pointer tag issues since we never pass malloc'd pointers through
- * the kernel and back.
- */
 struct UrbSlot {
-    /**
-     * The URB struct, heap-allocated with enough trailing space for
-     * USB_AUDIO_PACKETS_PER_URB iso_frame_desc entries.
-     */
-    struct usbdevfs_urb *urb;
+    alignas(usbdevfs_urb) uint8_t urbStorage[
+            sizeof(usbdevfs_urb) + USB_AUDIO_PACKETS_PER_URB * sizeof(usbdevfs_iso_packet_desc)];
 
-    /** Data buffer for PCM audio. Fixed size, pre-allocated. */
-    uint8_t *buffer;
-
-    /** Actual number of bytes written to buffer for current submission. */
-    int dataLength;
+    usbdevfs_urb *urb() { return reinterpret_cast<usbdevfs_urb *>(urbStorage); }
 };
 
 /**
@@ -93,19 +65,20 @@ struct UsbAudioContext {
 
     // ── Ring buffer ─────────────────────────────────────────────
     /** Pre-allocated URB slots. Never freed during streaming. */
-    UrbSlot ring[USB_AUDIO_NUM_URBS];
+    UrbSlot *ring;
+    uint8_t *ringPcm;
+    int slotBytes;
+    int ringCapacity;
+    int targetUrbs;
 
-    /** Index of next slot to fill and submit (wraps modulo NUM_URBS). */
+    /** Index of next slot to fill and submit (wraps modulo ringCapacity). */
     int submitIdx;
 
-    /** Index of next slot to reap (wraps modulo NUM_URBS). */
+    /** Index of next slot to reap (wraps modulo ringCapacity). */
     int reapIdx;
 
     /** Number of URBs currently submitted and not yet reaped. */
     int urbsInFlight;
-
-    /** Whether ring buffers have been allocated. */
-    bool ringAllocated;
 
     /** Fractional accumulator for sample-rate-to-packet-size conversion. */
     double frameAccumulator;
@@ -141,6 +114,12 @@ struct UsbAudioContext {
     struct usbdevfs_urb *feedbackUrb;
     uint8_t feedbackBuffer[4];
     bool feedbackInFlight;
+    /**
+     * Off by default: feedback URBs sharing the audio reap queue on one usbdevfs
+     * fd disrupted ISO OUT timing on some Android xHCI hosts. Enabled per device
+     * by UsbAudioDevice.needsContinuousFeedback for DACs that need it.
+     */
+    bool continuousFeedback;
 };
 
 // ── Functions accessible from native-audio-engine ──────────────────

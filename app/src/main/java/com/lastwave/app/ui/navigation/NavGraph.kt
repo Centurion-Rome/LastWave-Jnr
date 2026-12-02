@@ -12,19 +12,30 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavController
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
+import androidx.navigation.compose.LocalOwnersProvider
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lastwave.app.data.local.SettingsPreferences
 import com.lastwave.app.data.model.AuthState
 import com.lastwave.app.ui.auth.AuthViewModel
 import com.lastwave.app.ui.auth.LoginScreen
@@ -41,6 +52,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /** Thin bridge so LastWaveNavHost (a plain composable, no direct Hilt
@@ -61,21 +74,13 @@ class ArtistAlbumNavBridge @Inject constructor(val navigator: ArtistAlbumNavigat
 @HiltViewModel
 class AppRouteNavBridge @Inject constructor(val routeNavigator: AppRouteNavigator) : ViewModel()
 
-/**
- * Splash / onboarding gate for the YouTube Music-first flow.
- *
- * Routes to MainShell when ANY onboarding signal is present:
- *  - a Last.fm session (legacy [AuthState.SignedIn]), OR
- *  - a YouTube Music connection (cookies captured via YtMusicAuthManager), OR
- *  - a previously-selected guest mode (account-free).
- * Otherwise routes to Login, which now shows only "Login with YouTube Music"
- * and "Continue as Guest".
- */
+/** Opens the app for connected accounts, returning guests, and users with enabled addons. */
 @HiltViewModel
 class LaunchGateViewModel @Inject constructor(
     authRepository: com.lastwave.app.data.repository.AuthRepository,
     sessionPreferences: com.lastwave.app.data.local.SessionPreferences,
     ytAuthManager: com.lastwave.app.data.ytmusic.YtMusicAuthManager,
+    settingsPreferences: SettingsPreferences,
 ) : ViewModel() {
     sealed interface GateTarget {
         data object Loading : GateTarget
@@ -89,21 +94,12 @@ class LaunchGateViewModel @Inject constructor(
             sessionPreferences.session,
             sessionPreferences.guestMode,
             ytAuthManager.connection,
-        ) { authState, session, guestMode, ytConnection ->
-            // Wait for DataStore to load before deciding; otherwise every
-            // cold start would flash Login.
-            if (!session.isLoaded) {
-                GateTarget.Loading
-            } else if (authState is AuthState.Unknown) {
-                GateTarget.Loading
-            } else if (authState is AuthState.SignedIn) {
-                GateTarget.MainShell
-            } else if (guestMode) {
-                GateTarget.MainShell
-            } else if (ytConnection.isConnected) {
-                GateTarget.MainShell
-            } else {
-                GateTarget.Login
+            settingsPreferences.settings.map { it.enabledHttpAddons.isNotEmpty() }.distinctUntilChanged(),
+        ) { authState, session, guestMode, ytConnection, hasAddon ->
+            when {
+                !session.isLoaded || authState is AuthState.Unknown -> GateTarget.Loading
+                authState is AuthState.SignedIn || guestMode || ytConnection.isConnected || hasAddon -> GateTarget.MainShell
+                else -> GateTarget.Login
             }
         }.stateIn(
             scope = viewModelScope,
@@ -115,19 +111,51 @@ class LaunchGateViewModel @Inject constructor(
 @HiltViewModel
 class NetworkNavBridge @Inject constructor(val networkMonitor: com.lastwave.app.data.network.NetworkMonitor) : androidx.lifecycle.ViewModel()
 
+private var lastPopTimeMs = 0L
+
+/**
+ * Safely pops the back stack to prevent blank black screens from consecutive back presses.
+ * - Prevents popping the root screen (MainShell, Splash, Login).
+ * - Prevents popping when there is no previous destination.
+ * - Prevents stale clicks from exiting screens (fromEntry != currentBackStackEntry).
+ * - Debounces rapid multi-taps (< 300ms) during transition animations.
+ */
+private fun NavController.safePopBackStack(fromEntry: NavBackStackEntry? = null): Boolean {
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (now - lastPopTimeMs < 300L) {
+        return false
+    }
+    val current = currentDestination?.route
+    if (current == null ||
+        current == Screen.MainShell.route ||
+        current == Screen.Splash.route ||
+        current == Screen.Login.route
+    ) {
+        return false
+    }
+    if (fromEntry != null) {
+        if (currentBackStackEntry != fromEntry) {
+            return false
+        }
+        if (!fromEntry.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            return false
+        }
+    }
+    if (previousBackStackEntry == null) {
+        return false
+    }
+    val currentEntry = currentBackStackEntry
+    if (currentEntry != null && !currentEntry.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+        return false
+    }
+    lastPopTimeMs = now
+    return popBackStack()
+}
+
 @Composable
 fun LastWaveNavHost(
     navController: NavHostController = rememberNavController(),
 ) {
-    val mixNavBridge: MixLauncherNavBridge = hiltViewModel()
-    val pendingMixSeed by mixNavBridge.mixLauncher.pendingSeed.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingMixSeed) {
-        if (pendingMixSeed != null) {
-            navController.navigate(Screen.Create.route) {
-                launchSingleTop = true
-            }
-        }
-    }
     val appRouteBridge: AppRouteNavBridge = hiltViewModel()
     val pendingAppRoute by appRouteBridge.routeNavigator.pendingRoute.collectAsStateWithLifecycle()
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
@@ -179,101 +207,50 @@ fun LastWaveNavHost(
         }
     }
 
-    NavHost(
-        navController = navController,
-        modifier = Modifier,
-        startDestination = Screen.Splash.route,
-        enterTransition = { ExpressiveMotion.forwardEnter() },
-        exitTransition = { ExpressiveMotion.forwardExit() },
-        popEnterTransition = { ExpressiveMotion.backEnter() },
-        popExitTransition = { ExpressiveMotion.backExit() },
+    // Home stays composed under pushed screens and only stops drawing while covered:
+    // when NavHost disposed it, every back press rebuilt the Feed in one ~90 ms frame.
+    val visibleEntries = navController.visibleEntries.collectAsState()
+    val shellEntry = remember(currentBackStackEntry) {
+        runCatching { navController.getBackStackEntry(Screen.MainShell.route) }.getOrNull()
+    }
+    val shellStateHolder = rememberSaveableStateHolder()
+    Box(Modifier.fillMaxSize()) {
+        if (shellEntry != null) key(shellEntry.id) {
+            KeptShell(navController, shellEntry, shellStateHolder, visibleEntries)
+        }
+        RootNavHost(navController)
+    }
+}
+
+// Its own restart scope: LastWaveNavHost recomposes on every navigation, and
+// re-running Home from there redrew every visible Feed row on each push and pop.
+@Composable
+private fun KeptShell(
+    navController: NavHostController,
+    entry: NavBackStackEntry,
+    stateHolder: SaveableStateHolder,
+    visibleEntries: State<List<NavBackStackEntry>>,
+) {
+    Box(
+        // Still measured while covered, so coming back only re-places it; the read sits in
+        // placement so a flip never recomposes Home.
+        Modifier.fillMaxSize().layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) {
+                if (visibleEntries.value.any { it.id == entry.id }) placeable.place(0, 0)
+            }
+        },
     ) {
-
-        // Resolves the persisted session BEFORE showing any interactive UI.
-        // YouTube Music-first gate: MainShell when Last.fm signed in OR
-        // YouTube Music connected OR guest mode was previously selected.
-        // This keeps login persistent without flashing Login on cold start.
-        composable(Screen.Splash.route) {
-            val gateViewModel: LaunchGateViewModel = hiltViewModel()
-            val gateTarget by gateViewModel.gateTarget.collectAsStateWithLifecycle()
-            val networkBridge: NetworkNavBridge = hiltViewModel()
-            val isOnline by networkBridge.networkMonitor.isOnline.collectAsStateWithLifecycle()
-
-            LaunchedEffect(gateTarget, isOnline) {
-                // Offline-first (Jnr): no connection -> straight to MainShell/downloads.
-                if (!networkBridge.networkMonitor.isCurrentlyConnected() || !isOnline) {
-                    navController.navigate(Screen.MainShell.route) {
-                        popUpTo(Screen.Splash.route) { inclusive = true }
-                    }
-                    return@LaunchedEffect
-                }
-                when (gateTarget) {
-                    LaunchGateViewModel.GateTarget.MainShell -> navController.navigate(Screen.MainShell.route) {
-                        popUpTo(Screen.Splash.route) { inclusive = true }
-                    }
-                    LaunchGateViewModel.GateTarget.Login -> navController.navigate(Screen.Login.route) {
-                        popUpTo(Screen.Splash.route) { inclusive = true }
-                    }
-                    LaunchGateViewModel.GateTarget.Loading -> Unit // keep waiting
-                }
-            }
-
-            LaunchGate()
-        }
-
-        composable(Screen.Login.route) {
-            val authViewModel: AuthViewModel = hiltViewModel()
-            val gateViewModel: LaunchGateViewModel = hiltViewModel()
-            val gateTarget by gateViewModel.gateTarget.collectAsStateWithLifecycle()
-            val webAuthState by authViewModel.webAuthState.collectAsStateWithLifecycle()
-
-            // YouTube Music-first onboarding: any onboarded signal (Last.fm
-            // session, YT connection, or guest flag) skips straight to
-            // MainShell. YT login returns here via YouTubeLogin's onConnected
-            // pop, then this effect immediately forwards to MainShell.
-            LaunchedEffect(gateTarget, webAuthState) {
-                if (gateTarget == LaunchGateViewModel.GateTarget.MainShell &&
-                    webAuthState == com.lastwave.app.ui.auth.WebAuthState.Idle
-                ) {
-                    navController.navigate(Screen.MainShell.route) {
-                        popUpTo(Screen.Login.route) { inclusive = true }
-                    }
-                }
-            }
-
-            val restoreError = (webAuthState as? com.lastwave.app.ui.auth.WebAuthState.Error)?.message
-            val restoring = webAuthState == com.lastwave.app.ui.auth.WebAuthState.RestoringBackup
-            LoginScreen(
-                onLoginWithYouTube = {
-                    navController.navigate(Screen.YouTubeLogin.route)
-                },
-                onContinueAsGuest = {
-                    authViewModel.continueAsGuest()
-                },
-                onRestoreBackupAndSignIn = authViewModel::restoreBackupOnly,
-                onDismissError = authViewModel::dismissError,
-                errorMessage = restoreError,
-                isBusy = restoring,
-                onOpenDownloads = {
-                    navController.navigate(Screen.Downloads.route)
-                },
-            )
-        }
-
-        // Post-login container: Material3 bottom nav with Home/Generate/
-        // Playlists as swipeable tabs. Settings, Search, and Discover are
-        // NOT tabs — they're pushed screens reached from Home's top app bar
-        // (profile icon / search icon / discover icon), on this same root
-        // nav controller, so they can pop back cleanly and (on log out /
-        // clear session) return all the way to Login.
-        composable(Screen.MainShell.route) {
+        entry.LocalOwnersProvider(stateHolder) {
             MainShell(
+                isCurrent = { visibleEntries.value.singleOrNull()?.id == entry.id },
                 onOpenSettings = {
                     navController.navigate(Screen.Settings.route) { launchSingleTop = true }
                 },
-                onOpenSearch = { navController.navigate(Screen.Search.route) },
+                onOpenSearch = { navController.navigate(Screen.Search.createRoute()) },
                 onOpenDiscover = { navController.navigate(Screen.Discover.route) },
                 onOpenGenres = { navController.navigate(Screen.Genres.route) },
+                onOpenListeningStats = { navController.navigate(Screen.ListeningStats.route) },
                 onOpenFriends = { navController.navigate(Screen.Friends.route) },
                 onOpenFriendProfile = { username, displayName, avatarUrl ->
                     navController.navigate(Screen.FriendProfile.createRoute(username, displayName, avatarUrl))
@@ -311,17 +288,104 @@ fun LastWaveNavHost(
                 },
             )
         }
+    }
+}
 
-        composable(Screen.Create.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+@Composable
+private fun RootNavHost(navController: NavHostController) {
+    NavHost(
+        navController = navController,
+        startDestination = Screen.Splash.route,
+        enterTransition = { ExpressiveMotion.forwardEnter() },
+        exitTransition = { ExpressiveMotion.forwardExit() },
+        popEnterTransition = { ExpressiveMotion.backEnter() },
+        popExitTransition = { ExpressiveMotion.backExit() },
+    ) {
+
+        // Wait for stored account and addon settings to avoid flashing Login.
+        composable(Screen.Splash.route) {
+            val gateViewModel: LaunchGateViewModel = hiltViewModel()
+            val gateTarget by gateViewModel.gateTarget.collectAsStateWithLifecycle()
+            val networkBridge: NetworkNavBridge = hiltViewModel()
+            val isOnline by networkBridge.networkMonitor.isOnline.collectAsStateWithLifecycle()
+
+            LaunchedEffect(gateTarget, isOnline) {
+                // Offline-first (Jnr): no connection -> straight to MainShell/downloads.
+                if (!networkBridge.networkMonitor.isCurrentlyConnected() || !isOnline) {
+                    navController.navigate(Screen.MainShell.route) {
+                        popUpTo(Screen.Splash.route) { inclusive = true }
+                    }
+                    return@LaunchedEffect
+                }
+                when (gateTarget) {
+                    LaunchGateViewModel.GateTarget.MainShell -> navController.navigate(Screen.MainShell.route) {
+                        popUpTo(Screen.Splash.route) { inclusive = true }
+                    }
+                    LaunchGateViewModel.GateTarget.Login -> navController.navigate(Screen.Login.route) {
+                        popUpTo(Screen.Splash.route) { inclusive = true }
+                    }
+                    LaunchGateViewModel.GateTarget.Loading -> Unit // keep waiting
+                }
+            }
+
+            LaunchGate()
+        }
+
+        composable(Screen.Login.route) {
+            val authViewModel: AuthViewModel = hiltViewModel()
+            val gateViewModel: LaunchGateViewModel = hiltViewModel()
+            val gateTarget by gateViewModel.gateTarget.collectAsStateWithLifecycle()
+            val webAuthState by authViewModel.webAuthState.collectAsStateWithLifecycle()
+
+            // YouTube sign-in pops back here before forwarding to MainShell.
+            LaunchedEffect(gateTarget, webAuthState) {
+                if (gateTarget == LaunchGateViewModel.GateTarget.MainShell &&
+                    webAuthState == com.lastwave.app.ui.auth.WebAuthState.Idle
+                ) {
+                    navController.navigate(Screen.MainShell.route) {
+                        popUpTo(Screen.Login.route) { inclusive = true }
+                    }
+                }
+            }
+
+            val restoreError = (webAuthState as? com.lastwave.app.ui.auth.WebAuthState.Error)?.message
+            val restoring = webAuthState == com.lastwave.app.ui.auth.WebAuthState.RestoringBackup
+            LoginScreen(
+                onLoginWithYouTube = {
+                    navController.navigate(Screen.YouTubeLogin.route)
+                },
+                onContinueAsGuest = {
+                    authViewModel.continueAsGuest()
+                },
+                onRestoreBackupAndSignIn = authViewModel::restoreBackupOnly,
+                onDismissError = authViewModel::dismissError,
+                errorMessage = restoreError,
+                isBusy = restoring,
+                onOpenDownloads = {
+                    navController.navigate(Screen.Downloads.route)
+                },
+            )
+        }
+
+        // Post-login container: Material3 bottom nav with Home/Generate/
+        // Playlists as swipeable tabs. Settings, Search, and Discover are
+        // NOT tabs — they're pushed screens reached from Home's top app bar
+        // (profile icon / search icon / discover icon), on this same root
+        // nav controller, so they can pop back cleanly and (on log out /
+        // clear session) return all the way to Login.
+        // Drawn by LastWaveNavHost underneath, so it survives pushes.
+        composable(Screen.MainShell.route) {}
+
+        composable(Screen.Create.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.generate.GenerateScreen(
                     onNavigateToPlaylist = { playlistId ->
-                        navController.popBackStack()
+                        navController.safePopBackStack(backStackEntry)
                         if (playlistId != null) {
                             navController.navigate(Screen.PlaylistDetail.createRoute(playlistId))
                         }
                     },
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                 )
             }
         }
@@ -347,10 +411,10 @@ fun LastWaveNavHost(
                 navController.getBackStackEntry(Screen.MainShell.route)
             }
             val homeViewModel: com.lastwave.app.ui.home.HomeViewModel = hiltViewModel(parentEntry)
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.home.FriendsScreen(
                     viewModel = homeViewModel,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                     onOpenFriendProfile = { username, displayName, avatarUrl ->
                         navController.navigate(Screen.FriendProfile.createRoute(username, displayName, avatarUrl))
                     },
@@ -375,12 +439,12 @@ fun LastWaveNavHost(
             val username = backStackEntry.arguments?.getString("username").orEmpty()
             val displayName = backStackEntry.arguments?.getString("displayName")?.takeIf(String::isNotBlank)
             val avatarUrl = backStackEntry.arguments?.getString("avatarUrl")?.takeIf(String::isNotBlank)
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.home.FriendProfileScreen(
                     username = username,
                     initialDisplayName = displayName,
                     initialAvatarUrl = avatarUrl,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                     onOpenArtist = { artistName ->
                         navController.navigate(Screen.ArtistDetail.createRoute(artistName))
                     },
@@ -399,12 +463,12 @@ fun LastWaveNavHost(
         // onBack (its toolbar back button) still pops directly; the wrap
         // only adds the gesture-driven path, it doesn't replace the
         // button's.
-        composable(Screen.Genres.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+        composable(Screen.Genres.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 GenresScreen(
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                     onNavigateToPlaylist = {
-                        navController.popBackStack()
+                        navController.safePopBackStack(backStackEntry)
                         // Playlist tab already re-reads on resume (PlaylistViewModel's
                         // LifecycleResumeEffect), so popping back to MainShell is
                         // sufficient — no separate "switch tab" signal is needed here
@@ -415,16 +479,25 @@ fun LastWaveNavHost(
             }
         }
 
-        composable(Screen.Settings.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+        composable(Screen.ListeningStats.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
+                com.lastwave.app.ui.stats.ListeningStatsScreen(
+                    onBack = { navController.safePopBackStack(backStackEntry) },
+                )
+            }
+        }
+
+        composable(Screen.Settings.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 SettingsScreen(
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                     onLoggedOut = {
                         navController.navigate(Screen.Login.route) {
                             popUpTo(Screen.MainShell.route) { inclusive = true }
                         }
                     },
                     onOpenDownloads = { navController.navigate(Screen.Downloads.route) },
+                    onOpenStorage = { navController.navigate(Screen.Storage.route) },
                     onOpenModules = { navController.navigate(Screen.ProviderModules.route) },
                     onOpenHomeSections = { navController.navigate(Screen.HomeSections.route) },
                     onOpenExcludedSongs = { navController.navigate(Screen.ExcludedSongs.route) },
@@ -433,24 +506,25 @@ fun LastWaveNavHost(
                     onOpenSpotifyLogin = { navController.navigate(Screen.SpotifyLogin.route) },
                     onOpenSpotifyTokenImport = { navController.navigate(Screen.SpotifyTokenImport.route) },
                     onOpenExternalImport = { navController.navigate(Screen.ExternalPlaylistImport.route) },
+                    onOpenJam = { navController.navigate(Screen.Jam.createRoute()) },
                 )
             }
         }
 
-      composable(Screen.SpotifyLogin.route) {
-      PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+      composable(Screen.SpotifyLogin.route) { backStackEntry ->
+      PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
       com.lastwave.app.ui.settings.SpotifyLoginScreen(
-      onBack = { navController.popBackStack() },
-      onConnected = { navController.popBackStack() },
+      onBack = { navController.safePopBackStack(backStackEntry) },
+      onConnected = { navController.safePopBackStack(backStackEntry) },
       )
       }
       }
 
-      composable(Screen.SpotifyTokenImport.route) {
-      PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+      composable(Screen.SpotifyTokenImport.route) { backStackEntry ->
+      PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
       com.lastwave.app.ui.settings.SpotifyLoginScreen(
-      onBack = { navController.popBackStack() },
-      onConnected = { navController.popBackStack() },
+      onBack = { navController.safePopBackStack(backStackEntry) },
+      onConnected = { navController.safePopBackStack(backStackEntry) },
       openManualEntryInitially = true,
       )
       }
@@ -473,38 +547,38 @@ fun LastWaveNavHost(
                     jamViewModel.setPendingCode(code)
                 }
             }
-            com.lastwave.app.ui.jam.LastWaveJamSheet(
+            com.lastwave.app.ui.jam.JamScreen(
                 viewModel = jamViewModel,
-                onDismiss = { navController.popBackStack() },
+                onBack = { navController.safePopBackStack(backStackEntry) },
             )
         }
 
-        composable(Screen.YouTubeImport.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+        composable(Screen.YouTubeImport.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.settings.YouTubePlaylistImportScreen(
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                     onImportSuccess = {
-                        navController.popBackStack()
+                        navController.safePopBackStack(backStackEntry)
                     },
                 )
             }
         }
 
-        composable(Screen.YouTubeLogin.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+        composable(Screen.YouTubeLogin.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.settings.YouTubeLoginScreen(
-                    onBack = { navController.popBackStack() },
-                    onConnected = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
+                    onConnected = { navController.safePopBackStack(backStackEntry) },
                 )
             }
         }
 
-        composable(Screen.ExternalPlaylistImport.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+        composable(Screen.ExternalPlaylistImport.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.settings.ExternalPlaylistImportScreen(
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                     onImportSuccess = {
-                        navController.popBackStack()
+                        navController.safePopBackStack(backStackEntry)
                     },
                     onOpenSpotifyLogin = {
                         navController.navigate(Screen.SpotifyLogin.route)
@@ -513,35 +587,52 @@ fun LastWaveNavHost(
             }
         }
 
-        composable(Screen.Downloads.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
-                com.lastwave.app.ui.settings.DownloadsScreen(onBack = { navController.popBackStack() })
+        composable(Screen.Downloads.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
+                com.lastwave.app.ui.settings.DownloadsScreen(onBack = { navController.safePopBackStack(backStackEntry) })
             }
         }
 
-        composable(Screen.ProviderModules.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
-                com.lastwave.app.ui.settings.ModulesScreen(onBack = { navController.popBackStack() })
+        composable(Screen.Storage.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
+                com.lastwave.app.ui.settings.StorageScreen(
+                    onBack = { navController.safePopBackStack(backStackEntry) },
+                    onOpenDownloads = { navController.navigate(Screen.Downloads.route) },
+                )
             }
         }
 
-        composable(Screen.HomeSections.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
-                com.lastwave.app.ui.settings.HomeSectionsScreen(onBack = { navController.popBackStack() })
+        composable(Screen.ProviderModules.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
+                com.lastwave.app.ui.settings.ModulesScreen(onBack = { navController.safePopBackStack(backStackEntry) })
             }
         }
 
-        composable(Screen.ExcludedSongs.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
-                com.lastwave.app.ui.settings.ExcludedSongsScreen(onBack = { navController.popBackStack() })
+        composable(Screen.HomeSections.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
+                com.lastwave.app.ui.settings.HomeSectionsScreen(onBack = { navController.safePopBackStack(backStackEntry) })
+            }
+        }
+
+        composable(Screen.ExcludedSongs.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
+                com.lastwave.app.ui.settings.ExcludedSongsScreen(onBack = { navController.safePopBackStack(backStackEntry) })
             }
         }
 
 
-        composable(Screen.Search.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+        composable(
+            route = Screen.Search.route,
+            arguments = listOf(
+                androidx.navigation.navArgument("q") {
+                    type = androidx.navigation.NavType.StringType
+                    defaultValue = ""
+                },
+            ),
+        ) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 SearchScreen(
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                     onOpenArtist = { name, browseId ->
                         navController.navigate(Screen.ArtistDetail.createRoute(name, browseId))
                     },
@@ -555,24 +646,54 @@ fun LastWaveNavHost(
             }
         }
 
-        composable(Screen.Discover.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
-                DiscoverScreen(onBack = { navController.popBackStack() })
+        composable(Screen.Discover.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
+                DiscoverScreen(onBack = { navController.safePopBackStack(backStackEntry) })
             }
         }
 
-        composable(Screen.NewReleases.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+        composable(Screen.NewReleases.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.newreleases.NewReleasesScreen(
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                 )
             }
         }
 
-        composable(Screen.Podcasts.route) {
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+        composable(com.lastwave.app.ui.moods.MoodsRoutes.GROUPS) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
+                com.lastwave.app.ui.moods.MoodsScreen(
+                    onBack = { navController.safePopBackStack(backStackEntry) },
+                )
+            }
+        }
+
+        composable(
+            route = com.lastwave.app.ui.moods.MoodsRoutes.CATEGORY,
+            arguments = listOf("browseId", "params", "title").map { name ->
+                androidx.navigation.navArgument(name) {
+                    type = androidx.navigation.NavType.StringType
+                    defaultValue = ""
+                }
+            },
+        ) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
+                com.lastwave.app.ui.moods.MoodsCategoryScreen(
+                    onBack = { navController.safePopBackStack(backStackEntry) },
+                    onOpenPlaylist = { playlistId ->
+                        navController.navigate(Screen.FeedPlaylistDetail.createRoute(playlistId))
+                    },
+                    onOpenAlbum = { title, artist, browseId ->
+                        navController.navigate(Screen.AlbumDetail.createRoute(title, artist, browseId))
+                    },
+                )
+            }
+        }
+
+        composable(Screen.Podcasts.route) { backStackEntry ->
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.podcast.PodcastsScreen(
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                     onOpenShow = { showId ->
                         navController.navigate(Screen.PodcastShow.createRoute(showId))
                     },
@@ -589,10 +710,10 @@ fun LastWaveNavHost(
             ),
         ) { backStackEntry ->
             val showId = backStackEntry.arguments?.getString("showId").orEmpty()
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.podcast.PodcastShowScreen(
                     showId = showId,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                 )
             }
         }
@@ -606,10 +727,10 @@ fun LastWaveNavHost(
             ),
         ) { backStackEntry ->
             val playlistId = backStackEntry.arguments?.getString("playlistId").orEmpty()
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.feed.FeedPlaylistDetailScreen(
                     playlistId = playlistId,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                 )
             }
         }
@@ -623,10 +744,10 @@ fun LastWaveNavHost(
             ),
         ) { backStackEntry ->
             val playlistId = backStackEntry.arguments?.getLong("playlistId") ?: return@composable
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.playlist.PlaylistDetailScreen(
                     playlistId = playlistId,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                     onOpenPlaylist = { newId ->
                         navController.navigate(Screen.PlaylistDetail.createRoute(newId))
                     },
@@ -646,11 +767,11 @@ fun LastWaveNavHost(
         ) { backStackEntry ->
             val artistName = backStackEntry.arguments?.getString("artistName").orEmpty()
             val browseId = backStackEntry.arguments?.getString("browseId")?.takeIf(String::isNotBlank)
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.artist.ArtistDetailScreen(
                     artistName = artistName,
                     browseId = browseId,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                     onOpenAlbum = { title, artist, id ->
                         navController.navigate(Screen.AlbumDetail.createRoute(title, artist, id))
                     },
@@ -678,12 +799,12 @@ fun LastWaveNavHost(
             val albumTitle = backStackEntry.arguments?.getString("albumTitle").orEmpty()
             val artistName = backStackEntry.arguments?.getString("artistName").orEmpty()
             val browseId = backStackEntry.arguments?.getString("browseId")?.takeIf(String::isNotBlank)
-            PredictiveBackScreen(onBack = { navController.popBackStack() }) {
+            PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 com.lastwave.app.ui.album.AlbumDetailScreen(
                     albumTitle = albumTitle,
                     artistName = artistName,
                     browseId = browseId,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safePopBackStack(backStackEntry) },
                     onOpenArtist = { name, id ->
                         navController.navigate(Screen.ArtistDetail.createRoute(name, id))
                     },

@@ -20,8 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +44,7 @@ import androidx.lifecycle.viewModelScope
 import com.lastwave.app.data.generate.GenerateRepository
 import com.lastwave.app.data.local.db.RecommendationExclusionEntity
 import com.lastwave.app.ui.common.ExpressiveHeader
+import com.lastwave.app.ui.common.GlassHeaderLayout
 import com.lastwave.app.ui.common.adaptiveContentWidth
 import com.lastwave.app.ui.common.LiquidGlassCard
 import com.lastwave.app.ui.common.safeDrawingBottomPadding
@@ -82,17 +83,22 @@ fun ExcludedSongsScreen(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(
+        GlassHeaderLayout(
             modifier = Modifier
                 .fillMaxSize()
                 .adaptiveContentWidth(maxWidth = 860.dp)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-        ) {
+            header = { headerModifier, headerBackdrop ->
         ExpressiveHeader(
+            modifier = headerModifier,
+            backdrop = headerBackdrop,
             title = "Excluded Songs",
             subtitle = "${exclusions.size} song${if (exclusions.size == 1) "" else "s"} hidden from recommendations",
             onBack = onBack,
         )
+            },
+        ) { headerInset ->
+        Column(Modifier.fillMaxSize()) {
 
         if (exclusions.isEmpty()) {
             Box(
@@ -110,7 +116,7 @@ fun ExcludedSongsScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                Icons.Filled.Block,
+                                Icons.Rounded.Block,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(40.dp),
@@ -136,7 +142,7 @@ fun ExcludedSongsScreen(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = 14.dp,
+                    top = 14.dp + headerInset,
                     bottom = 28.dp + LocalMiniPlayerScrollClearance.current + safeDrawingBottomPadding(),
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -150,6 +156,7 @@ fun ExcludedSongsScreen(
             }
         }
     }
+        }
     }
 }
 
@@ -182,7 +189,7 @@ private fun ExcludedSongRow(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        Icons.Filled.Block,
+                        Icons.Rounded.Block,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.size(22.dp),
@@ -212,7 +219,7 @@ private fun ExcludedSongRow(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Icon(
-                    Icons.Filled.RestartAlt,
+                    Icons.Rounded.RestartAlt,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )

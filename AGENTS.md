@@ -1,42 +1,249 @@
-# AGENTS.md — LastWave-Jnr
+# AGENTS.md — LastWave (Android)
 
-Native Android music client (YouTube Music catalog). 100% Kotlin + Jetpack Compose (M3 Expressive), Media3 ExoPlayer, Hilt, Room, DataStore. Package `com.lastwave.app`.
+Rules for every agent working in this repo. Read this before touching code.
+For any UI or visual work, also read [DESIGN.md](DESIGN.md).
 
-## Modules & entrypoints
+## 0. App overview
 
-- `:app` — the whole app. Entrypoints: `LastWaveApplication.kt`, `MainActivity.kt` (nav host `LastWaveNavHost`, `Screen` routes), `playback/MusicPlaybackService`.
-- `:audio:decent-usb-audio-driver` — bit-perfect USB driver, consumed as `implementation(project(...))`. Don't fold its logic into `:app`.
-- Native DSP: `app/src/main/cpp/` (`AudioEngine`, `DspProcessor`, `NativeBridge`, `SecretsBridge`) → CMake lib `lastwave_audio`, Oboe 1.10 via Prefab + libsoxr 0.1.3 fetched at configure time (network required). 16 KB page alignment flags live in **both** `app/build.gradle.kts` (`cFlags`/`cppFlags`) and `cpp/CMakeLists.txt` — keep them in sync (Android 15+ requirement).
-- Single-process app (no `android:process` in manifest). One writer thread / holder pattern is safe.
+LastWave is a native Android YouTube Music client written in Kotlin and Jetpack
+Compose (`com.lastwave.app`, version `5.2.1` / code `33`). Alongside YouTube
+Music browsing and streaming, it includes offline downloads, local device audio,
+Spotify imports/Canvas, Last.fm scrobbling and stats, podcasts, Listen Together
+(`jam`), Discord Rich Presence, Google Cast, Android Auto, Glance home-screen
+widgets, and a C++/Oboe audiophile audio pipeline (parametric EQ, AutoEQ,
+Automix transitions, lossless addons, and Bit-Perfect USB DAC output).
 
-## Build / test commands
+### Modules and build
 
-- Prereqs: JDK 17 (Temurin), Android SDK API 35, NDK 26+, CMake 3.22.1. On Windows use `.\gradlew.bat`; `sha256sum` doesn't exist there (use `Get-FileHash -Algorithm SHA256`).
-- Unit tests: `./gradlew :app:testDebugUnitTest` (JUnit + Truth + Robolectric + MockK; `diagnostics/core` is pure JVM, no `android.*`).
-- Release variants: `./gradlew assembleRelease assembleRawRelease` — `release` = R8 + shrink (most likely to catch reflection/string-resource errors); `rawRelease` = no minify. Copy each APK out of `app/build/outputs/apk/` **before** the next build overwrites it.
-- Legacy APK: `./gradlew assembleRelease -PminSdk=24`. Default `minSdk` is 29 but CI ships an API-24 build — **all new code must run on API 24**; version-guard every API-gated call.
-- CI (`.github/workflows/build.yml`): test → `assembleRelease assembleRawRelease` → `-PminSdk=24` build → `apksigner verify`. `release.yml` is manual-dispatch only and names APKs `*-universal(-uncompressed)/-android7`, while `build.yml` artifacts use `*-release/-raw/-android7` — check before renaming anything.
-- Lint is non-blocking (`checkReleaseBuilds=false, abortOnError=false`); R8 failures are the real gate.
+- **`:app`** — main Android application (`compileSdk 37`, default `minSdk 29` or
+  `-PminSdk=24`, `targetSdk 35`, JVM 17). Build types: `debug`, `release`
+  (R8 + resource shrinking), `rawRelease` (release-signed without shrinking).
+  `-PvivoOrigin=true` switches `applicationId` to `com.tencent.qqmusic`.
+- **`:audio:decent-usb-audio-driver`** — C++/CMake USB audio driver library
+  (`com.decent.usbaudio`) used for bit-perfect USB DAC exclusive output.
 
-## Secrets & signing (gotchas)
+### Tech stack
 
-- Secret resolution order in `app/build.gradle.kts:resolveSecret`: env → Gradle property → `local.properties` → `.env`. Local setup: `cp .env.example .env`. Keys: `ADDON_CLIENT_SECRET`, `RELEASE_CERT_SHA256`, `SIGNING_KEY` (base64 keystore), `KEY_STORE_PASSWORD`/`RELEASE_STORE_PASSWORD`, `ALIAS`, `KEY_PASSWORD`, `LASTWAVE_LYRICS_TOKEN/URL` (the only secrets allowed in `BuildConfig`/DEX).
-- `tools/generate_native_secrets.py` runs automatically on `preBuild`/`configureCMake` and writes `app/src/main/cpp/SecretsBridge_generated.h` (auto-generated, do not hand-edit). Missing `ADDON_CLIENT_SECRET` only warns (empty lock) — never fail the build for it.
-- Release signing: explicitly requested release tasks fail without a configured keystore; debug builds/tests still work without signing secrets. The publish workflow requires a full fork certificate SHA-256 in `EXPECTED_CERT_SHA256` (or `RELEASE_CERT_SHA256`), never upstream's certificate.
+- **UI:** Jetpack Compose + Material 3, Liquid Glass (`kyant-backdrop`,
+  `kyant-shapes`, `fletchmckee-liquid`), Navigation Compose, Coil Compose,
+  Glance (`glance-appwidget` / `glance-material3`).
+- **DI, async & storage:** Hilt + KSP, Kotlin Coroutines,
+  `kotlinx.serialization` (JSON & Protobuf), Retrofit + OkHttp, Jsoup, Room
+  (`AppDatabase` v15), DataStore Preferences.
+- **Stream resolution:** NewPipe Extractor + local InnerTube API, with
+  `innertubex` (`runtimeOnly`, Ktor OkHttp/CIO) invoked via reflection for
+  playback resolution.
+- **Playback & native audio:** Media3 ExoPlayer `1.2.1` (OkHttp, HLS, DASH) +
+  Jellyfin `media3-ffmpeg-decoder:1.2.1+1`, `androidx.media:media:1.7.0`
+  (`MediaBrowserServiceCompat` / `MediaSessionCompat`), Google Oboe `1.10.0`,
+  and C++20 JNI (`app/src/main/cpp/`, 16 KB page-aligned) bundling `libsoxr`
+  `0.1.3`, `DspProcessor`, `ParametricEq`, `DirectOutputStream`, and `automix/`.
+- **Tests:** JUnit 4, Truth, MockK, Robolectric, `kotlinx-coroutines-test` under
+  `app/src/test/java/com/lastwave/app/`.
 
-## Fork features — do not regress
+### Architecture & package map (`app/src/main/java/com/lastwave/app/`)
 
-This fork's two differentiators vs upstream. Any change touching playback resolution, player UI, or detail screens must leave these working.
+- **Entry points & navigation:**
+  - `LastWaveApplication` (`@HiltAndroidApp`, `ImageLoaderFactory`, installs
+    `Diagnostics`, locale wrapping, BotGuard/stream prewarm, background sync).
+  - `MainShellActivity` in `MainActivity.kt` (targeted by `.MainActivity` and
+    dynamic-icon `<activity-alias>` launcher entries; `MainActivity` class is a
+    legacy alias) wraps `LastWaveNavHost` (`ui/navigation/NavGraph.kt`, routes in
+    `ui/navigation/Screen.kt`) inside the mini/full player overlay `PlayerHost`.
+  - `MainShell` (`ui/shell/MainShell.kt`) hosts a 3-tab `HorizontalPager`
+    (`FEED` -> `FeedScreen`, `STATS` -> `HomeScreen`, `PLAYLISTS` ->
+    `PlaylistScreen`); detail/search/settings/auth screens push on top.
+- **`data/`** — Room (`local/db/AppDatabase.kt`), DataStore prefs, repositories,
+  and domain packages: `music/`, `ytmusic/`, `playlist/`, `spotify/`,
+  `download/`, `localmusic/`, `lyrics/`, `canvas/`, `lossless/`, `addon/`,
+  `autoeq/`, `generate/`, `discover/`, `genre/`, `newreleases/`, `podcast/`,
+  `jam/`, `recommend/`, `search/`, `network/`, `repository/`, `backup/`, `update/`.
+- **`playback/` & `app/src/main/cpp/`** — `MusicPlaybackService`
+  (`MediaBrowserServiceCompat`, notification, Android Auto), `MusicPlayer` and
+  companions (`MusicPlayerQueue`, `MusicPlayerCast`, `MusicPlayerAutomix`,
+  `MusicPlayerUsb`, `MusicPlayerSession`), `resolve/`, `ChunkedRangeDataSource`,
+  `NativeAudioEngine`, `UsbBitPerfectOutput` / `ExclusiveUsbOutput`,
+  `FfmpegCompat`, `automix/`, `eq/`, `cast/`, `haptics/`, `usb/`,
+  `AndroidAutoMediaLibrary`, `OriginOsMusicCard`.
+- **`ui/`** — Compose screens/components by feature (`feed/`, `home/`,
+  `playlist/`, `player/`, `search/`, `settings/`, `shell/`, `theme/`, `common/`,
+  plus detail, import, auth, discover, genres, generate, podcast, jam).
+- **`di/`** (`AppModule`, `DatabaseModule`, `DataStoreModule`, `NetworkModule`),
+  **`presence/`** (`DiscordPresenceManager`), **`widget/`** (Glance widgets +
+  `widget/wave/`), **`diagnostics/`** (`Diagnostics`, `CrashRecorder`,
+  `TombstoneSummary`, `AppLog`).
 
-- Analog VU meter: `ui/common/AnalogVuMeter.kt` (`AnalogVuMeter` + `PlaybackVuMeter` + `StickyVuMeter`). Real needle comes from `rememberRealBassLevel(isPlaying)` reading `playback/AudioLevelMonitor.levels` (PCM tap, 400 ms freshness); `level=null` = simulated 124 BPM groove fallback, needle rests when `!isPlaying`. Callers: `PlayerHost.kt` (3 sites, including tablet landscape), `PlaylistDetail/PlaylistScreen`, `Artist/AlbumDetailScreen`, `Discover/SearchScreen`. Load-bearing details: always wire `level = rememberRealBassLevel(isPlaying)`; keep `StickyVuMeter`'s opaque `containerColor` and overlay-below-top-bar placement (a `stickyHeader` pins to y=0 behind the status bar — do not "simplify" to it).
-- Offline play of downloads: `playback/OfflinePlaybackResolver.kt` (pure Kotlin, JVM-testable) + resolution chain in `MusicPlayer` (~`findLocalDownloadStream`): Room lookup → local candidate URIs → MediaStore orphan probe → deep dir walk (skipped at startup via `deepScan=false`) → `TrackDownloadManager` naming probe; stale DB rows are deleted. `makeDownloadKey` (`"${artist}_${title}"` trimmed+lowercased) must stay in sync with `TrackDownloadManager.makeDownloadKey`; `toPlaybackUriString` normalization (`content://` passthrough, `/path` → `file://`) must stay intact. Never gate local-file playback on network availability.
-- Verify: `./gradlew :app:testDebugUnitTest --tests "com.lastwave.app.playback.*"` plus `--tests "com.lastwave.app.data.download.*"`; resolver key/URI rules deserve a JVM unit test if touched. Manual gate: download a track → airplane mode → play from library/downloads must play the local file (only truly-absent tracks may show "Track not available offline").
+## 1. First, classify the prompt
 
-## Conventions
+Decide what kind of request it is and answer in that shape. Do not mix them.
 
-- Logging migration in progress: use `AppLog.w/e` (file + logcat) for warn/error; leave `Log.d/i` as-is (logcat-only by design). Never do disk I/O on audio threads — enqueue only.
-- New diagnostics-adjacent code goes in `diagnostics/core/` (pure JVM, unit-tested) + thin Android shell in `diagnostics/`; no new Gradle deps for it.
-- New screen = `Screen` route + `NavGraph` registration + `SettingsSearchIndex` entry if discoverable, following the `HomeSectionsScreen` pattern (`PredictiveBackScreen`, `ExpressiveHeader`, shared `ui/common/ExpressiveGroup` rows). Keep composables stateless; state lives in ViewModels.
-- Strings: add keys to `app/src/main/res/values/strings.xml` only — 12 locale dirs fall back to English; never hand-translate locale files.
-- Deps: InnerTubeX must stay `runtimeOnly` (compatibility adapter; built with newer Kotlin metadata than the app). Core-library desugaring is required by the Jellyfin FFmpeg decoder — don't remove. Kotlin official style (`kotlin.code.style=official`).
-- Branching: `feat/*`, `fix/*` off `main`; PR description must include problem analysis + testing steps (per `CONTRIBUTING.md`).
+| Prompt type | What you deliver |
+|---|---|
+| **Bug / crash / log** ("X fails", a diagnostics file, a stack trace) | Root cause from evidence, then the smallest correct fix. Never fix a guess as if it were proven. |
+| **Feature** ("add X", "make it like Y") | The behaviour asked for, in the existing patterns, nothing extra. |
+| **Refactor / cleanup** ("remove spaghetti") | Same behaviour, less code. Behaviour changes are bugs here. |
+| **Design / UI** | Follow [DESIGN.md](DESIGN.md). |
+| **Question** ("why", "is it like X") | An answer. No code changes unless asked. |
+| **Compare with another app** (SimpMusic, Metrolist, InnerTubeX) | Read their real source first, then cite what you read. Never answer from memory. |
+
+If the user says "don't build", do not run Gradle. Verify by reading the code.
+
+## 2. How to change code
+
+- **Fewest lines that fully fix it.** Aim for a net-negative diff. A fix that adds
+  a second code path next to the broken one is not a fix.
+- **Rewrite, don't patch.** When a function is wrong or tangled, write it fresh
+  and correct instead of stacking `if`s on top. Read the whole function first,
+  then replace it in one piece.
+- **Delete bad code when you touch it:** dead branches, unused params/imports,
+  duplicated blocks, copy-pasted handlers, settings nobody needs, stale comments.
+  If two call sites do the same thing, make one helper and call it twice.
+- **No behaviour change by accident.** In a cleanup, every path must do exactly what
+  it did before (same retries, same logs, same order).
+- **Comment the *why*, never the *what*.** A good comment names the failure it
+  prevents ("blind upsert wiped likes made meanwhile"). Delete comments that no
+  longer match the code.
+- **Fix the class of bug, not the instance.** If one call site was wrong, grep
+  for every sibling with the same shape and fix them together.
+- **No speculative features, flags or toggles.** If a setting only exists to turn
+  a bug off, remove the setting and fix the bug.
+
+## 3. Verify before you claim
+
+- Read the code path end to end (caller → callee → storage) before changing it.
+- After an edit, re-read the changed region. Check imports, types, call sites,
+  and that every caller of a changed signature was updated (`grep` for it).
+- State plainly what was **not** verified (not built, not run on a device, not
+  proven from a log).
+
+## 4. Repo facts that bite
+
+- **Line endings are mixed (CRLF and LF).** Preserve each file's existing
+  endings. Scripts that read and rewrite files must not convert them — a
+  one-line edit must not show up as a whole-file diff. Check with `git diff --stat`.
+- **minSdk 29**, plus a legacy build at `-PminSdk=24` (Android 7–9). Every API above
+  24 needs a `Build.VERSION.SDK_INT` guard or an AndroidX compat call.
+  `Notification.Builder.setColorized` (26) has crashed Android 7 before.
+- **vivo build** (`-PvivoOrigin=true`) ships as package `com.tencent.qqmusic`. Do not
+  assume `context.packageName == "com.lastwave.app"`.
+- **Native libs must be 16 KB-aligned.** `libffmpegJNI.so` (media3-ffmpeg-decoder
+  1.2.1+1) is not, so FFmpeg is gated by `FfmpegCompat.isUsable`.
+- **InnerTubeX is called by reflection** (`InnerTubeXStreamExtractor`) because its
+  Kotlin metadata is newer than the app's. Implement its interfaces with
+  `java.lang.reflect.Proxy`, keep argument masks in sync with the library version.
+- **YouTube stream rules** (from InnerTubeX's client catalog):
+  - Fetch googlevideo in bounded ranges of ≤ 512 KB (`ChunkedRangeDataSource`,
+    downloads use `YOUTUBE_RANGE_BYTES`). Open-ended ranges get a 403 mid-song.
+  - Send the minting client's User-Agent with its URL.
+  - IOS-family audio URLs need an iOS GVS token we can't mint — never use them for audio.
+  - Age-restricted songs only resolve on signed-in WEB_REMIX/TVHTML5 with ciphers
+    deciphered via the faraday player-config registry
+    (`raw.githubusercontent.com/MetrolistGroup/faraday/...`; other URLs are rejected).
+- **InnerTube 400s:** never mutate the shared `webConfig` on a request failure;
+  retry the single request with a clean context. `hl`/`gl` must be normalized ASCII
+  (Android returns legacy codes like `in`, `iw`).
+- **Coroutines:** never swallow a `CancellationException` that isn't your own job's
+  (`currentCoroutineContext().ensureActive()` before deciding). A blind
+  `catch (e: CancellationException) { throw e }` around a shared request kills
+  retries silently.
+- **Shared state writes are compare-and-swap.** Playlist tracks use
+  `replaceTracksForSync(..., expectedTracks)` / `updateTracksIfUnchanged`; never
+  `upsert` a snapshot you read seconds ago.
+- **ViewModel scope dies with the screen.** Work that must finish after the
+  screen pops (delete, save) runs under `NonCancellable` or the app scope.
+- **`MutableSharedFlow()` without a buffer drops `tryEmit`.** Use `emit` from a
+  coroutine.
+- Startup collectors that never complete (`flow.collect {}`) block everything after
+  them in the same coroutine. Launch them separately.
+
+## 5. Diagnostics
+
+User reports come as `lastwave-diagnostics-*.txt`. Extract with `strings`.
+Native-crash tombstones are decoded by `diagnostics/TombstoneSummary.kt`;
+`LastWaveTraffic`/`LastWaveStream` lines show every network call and its status.
+Find the evidence in the log before writing a fix, and quote it in the summary.
+
+## 6. Reporting back
+
+Lead with what changed and why, tied to the evidence. Then what is still
+unverified or out of scope. No filler, no restating the request.
+
+## 7. Jnr fork features — do not regress
+
+This fork's differentiators vs upstream. Any change touching playback resolution,
+player UI, or detail screens must leave these working.
+
+- **Analog VU meter:** `ui/common/AnalogVuMeter.kt` (`AnalogVuMeter` +
+  `PlaybackVuMeter` + `StickyVuMeter`). The real needle comes from
+  `rememberRealBassLevel(isPlaying)` reading `playback/AudioLevelMonitor.levels`
+  (PCM tap, 400 ms freshness); `level = null` is the simulated 124 BPM groove
+  fallback, and the needle rests when `!isPlaying`. Callers: `PlayerHost.kt`
+  (3 sites, including tablet landscape), `FullPlayer.kt`,
+  `FullPlayerLandscape.kt`, `QueuePanel.kt`, `PlaylistDetail/PlaylistScreen`,
+  `Artist/AlbumDetailScreen`, `Discover/SearchScreen`. Always wire
+  `level = rememberRealBassLevel(isPlaying)`; keep `StickyVuMeter`'s opaque
+  `containerColor` and overlay-below-top-bar placement (a `stickyHeader` pins
+  to y=0 behind the status bar — do not "simplify" to it).
+- **Offline play of downloads:** `playback/OfflinePlaybackResolver.kt` (pure
+  Kotlin, JVM-testable) + the resolution chain in `MusicPlayer`
+  (`findLocalDownloadStream`): Room lookup → local candidate URIs → MediaStore
+  orphan probe → deep dir walk (skipped at startup via `deepScan=false`) →
+  `TrackDownloadManager` naming probe; stale DB rows are deleted. `makeDownloadKey`
+  (`"${artist}_${title}"` trimmed+lowercased) must stay in sync with
+  `TrackDownloadManager.makeDownloadKey`; `toPlaybackUriString` normalization
+  (`content://` passthrough, `/path` → `file://`) must stay intact. Never gate
+  local-file playback on network availability. The app also opens the Downloads
+  tab directly when it starts without connectivity.
+- **Verify:** `./gradlew :app:testDebugUnitTest --tests "com.lastwave.app.playback.*"`
+  plus `--tests "com.lastwave.app.data.download.*"`; resolver key/URI rules
+  deserve a JVM unit test if touched. Manual gate: download a track → airplane
+  mode → play from library/downloads must play the local file (only truly-absent
+  tracks may show "Track not available offline").
+
+## 8. Release version bump (fast path)
+
+Version lives in exactly one Gradle place: `defaultConfig.versionCode` /
+`versionName` in `app/build.gradle.kts`. Read the current values from there
+before editing — never trust stale numbers (including any quoted in docs). No
+`gradle.properties` version exists; don't add one.
+
+1. Bump `versionName` to the new `X.Y.Z` (no `v` prefix) and increase
+   `versionCode` monotonically (normally +1; must exceed any already-published code).
+2. Add a dated section at the top of `CHANGELOG.md` and keep release-facing copy
+   in sync: `README.md` (title, badges, install step), `builds/README.md`
+   (artifact names, version line), and the `tag_name`/`release_name` default &
+   example strings in `.github/workflows/release.yml`.
+3. Do a **targeted** search for the old version — no blanket replace. The only
+   hardcoded current-version sites worth updating are the About fallback in
+   `SettingsAboutSection.kt`, `getCurrentVersion` in `AppUpdateManager.kt`, and
+   the `LastWave/X.Y.Z` user agents in `ModuleFlacTranscoder.kt` /
+   `SegmentedDashBridge.kt`. History entries in `CHANGELOG.md` and unrelated
+   version strings stay as-is. Windows PowerShell (replace `OLD_VERSION` with
+   the bumped-from value):
+
+   ```powershell
+   $old = "OLD_VERSION"
+   Select-String -Path app\build.gradle.kts, .github\workflows\*.yml, CHANGELOG.md, README.md, builds\README.md -SimpleMatch -Pattern $old
+   Get-ChildItem app\src\main\java -Recurse -Filter *.kt | Select-String -SimpleMatch -Pattern $old
+   Select-String -Path app\build.gradle.kts -Pattern 'versionCode = |versionName = '   # readback
+   ```
+4. `BuildConfig` and the `build.yml` artifact names derive `versionName`
+   automatically (grep/sed on `app/build.gradle.kts`) — nothing to edit there.
+5. Verify: `git diff --check` plus a scoped
+   `git diff -- app/build.gradle.kts CHANGELOG.md README.md builds/README.md .github/workflows/release.yml`,
+   then `.\gradlew.bat :app:testDebugUnitTest`. Release-APK build and signing
+   checks are covered above (do not run them for a docs-only change).
+6. Optional publishing — only when explicitly requested. Push a tag `X.Y.Z`
+   (no `v`) that exactly matches the committed version **first**, then run the
+   manual "Publish Selected Release" workflow (`release.yml`): it checks out that
+   tag, so a missing tag fails. Set `tag_name` and `release_name` explicitly
+   (the input defaults go stale) and `release_notes` from the new changelog
+   section. The signing + pinned-certificate gate in that workflow applies.
+7. Naming split: `release.yml` (publish) ships `*-universal` /
+   `*-universal-uncompressed` / `*-android7`, while `build.yml` (CI) ships
+   `*-release` / `*-raw` / `*-android7` — same builds, different renames.
+
+Caveat: the in-app updater (`AppUpdateManager`) polls
+`Clash-Projects/LastWave-native` (upstream) GitHub releases, not this fork —
+publishing the fork does not change what users see as "new". Do not alter the
+updater as part of a bump.

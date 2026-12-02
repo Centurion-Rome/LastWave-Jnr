@@ -1,11 +1,14 @@
 package com.lastwave.app.data.music
 
 import android.net.Uri
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
@@ -37,6 +40,7 @@ class YouTubeStreamExtractor @Inject constructor(
         videoId: String,
         preferM4a: Boolean = false,
         preferOpus: Boolean = false,
+        maxBitrateBps: Int? = null,
     ): YouTubeAudioStream = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         initialize()
@@ -48,13 +52,17 @@ class YouTubeStreamExtractor @Inject constructor(
             throw IOException("YouTube stream extraction failed for $videoId", error)
         }
         val ordered = info.audioStreams.sortedWith(
-            compareBy<org.schabi.newpipe.extractor.stream.AudioStream> { audioPreference(it, preferM4a, preferOpus) }
+            compareBy<org.schabi.newpipe.extractor.stream.AudioStream> { isDrcAudioUrl(it.content.orEmpty()) }
+                .thenBy { audioPreference(it, preferM4a, preferOpus) }
                 .thenByDescending { maxOf(it.averageBitrate, it.bitrate) },
         )
         if (ordered.isEmpty()) throw IOException("YouTube returned no playable audio stream for $videoId")
         val candidates = ordered.map { stream ->
             stream.toYouTubeAudioStream(videoId, info.duration, now)
+        }.filter {
+            it.meetsBitrateLimit(maxBitrateBps)
         }
+        if (candidates.isEmpty()) throw IOException("YouTube returned no audio within the requested bitrate for $videoId")
         val playable = selectProbedCandidate(
             candidates = candidates,
             urlOf = { it.url },
@@ -86,10 +94,14 @@ class YouTubeStreamExtractor @Inject constructor(
             stream.content.isNotBlank() && (
                 stream.format?.mimeType?.contains("mp4", ignoreCase = true) == true ||
                 stream.format?.mimeType?.contains("webm", ignoreCase = true) == true
+            ) && VideoDecoderSupport.canDecode(
+                stream.codec,
+                stream.width,
+                parseResolutionHeight(stream.resolution, stream.height),
             )
         }
         if (validStreams.isEmpty()) {
-            throw IOException("YouTube returned no playable video streams for $videoId")
+            throw IOException("This device has no decoder for the video streams of $videoId")
         }
 
         // Group by resolution height (supports up to 2160p, 1440p, 1080p, 720p, 480p, 360p, 240p, 144p)
@@ -101,10 +113,11 @@ class YouTubeStreamExtractor @Inject constructor(
             .filter { it.first > 0 }
             .groupBy({ it.first }, { it.second })
             .mapValues { (_, streams) ->
+                // Codec first: an MP4 can hold AV1, and a higher bitrate must not
+                // beat H.264 on the many phones that decode AV1 slowly or not at all.
                 streams.maxWithOrNull(
                     compareBy<org.schabi.newpipe.extractor.stream.VideoStream> {
-                        // Prefer MP4 container for broad hardware decoding compatibility
-                        if (it.format?.mimeType?.contains("mp4", ignoreCase = true) == true) 1 else 0
+                        videoCodecPreference(it.codec)
                     }.thenBy { it.bitrate }
                 )!!
             }
@@ -117,31 +130,24 @@ class YouTubeStreamExtractor @Inject constructor(
         }
 
         // For default (Auto), prefer 720p or 1080p for instant playback without buffer stalls
-        val autoCandidates = availableStreams.sortedWith(
-            compareByDescending { stream ->
-                val h = stream.height ?: 0
-                when (h) {
-                    720 -> 100
-                    1080 -> 95
-                    480 -> 80
-                    1440 -> 75
-                    2160 -> 70
-                    360 -> 60
-                    else -> 40
-                }
-            }
-        )
         val playableDefault = selectProbedCandidate(
-            candidates = autoCandidates,
+            candidates = rankedForAutoPlayback(availableStreams),
             urlOf = { it.url },
             probe = ::probePlayableVideo,
             limit = MAX_PROBED_AUDIO_STREAMS,
-        ) ?: availableStreams.first()
+        ) ?: throw IOException("YouTube video URLs were rejected for $videoId")
 
+        val pairedAudioUrl = info.audioStreams.maxByOrNull { it.bitrate }?.content
         SyncedVideoStreamBundle(
             videoId = videoId,
             defaultStream = playableDefault,
             availableStreams = availableStreams,
+            pairedAudioStreamUrl = pairedAudioUrl,
+            pairedAudioHeaders = mapOf(
+                "User-Agent" to YOUTUBE_WEB_USER_AGENT,
+                "Origin" to YOUTUBE_ORIGIN,
+                "Referer" to "$YOUTUBE_ORIGIN/watch?v=$videoId",
+            ),
         )
     }
 
@@ -149,12 +155,134 @@ class YouTubeStreamExtractor @Inject constructor(
         videoId: String,
     ): YouTubeVideoStream = resolveVideoStreamBundle(videoId).defaultStream
 
-    private fun parseResolutionHeight(resolution: String?, height: Int): Int {
-        if (height > 0) return height
-        return resolution.orEmpty().filter { it.isDigit() }.toIntOrNull() ?: 0
+    private suspend fun resolveVideoStreamBundleWithIosClient(
+        videoId: String,
+        now: Long,
+    ): SyncedVideoStreamBundle? = withContext(Dispatchers.IO) {
+        runCatching {
+            val jsonBody = """
+                {
+                    "context": {
+                        "client": {
+                            "clientName": "IOS",
+                            "clientVersion": "21.10.3",
+                            "clientScreen": "WATCH",
+                            "deviceMake": "Apple",
+                            "deviceModel": "iPhone16,2",
+                            "osName": "iPhone",
+                            "osVersion": "18.1.0.22B83",
+                            "platform": "MOBILE",
+                            "hl": "en",
+                            "gl": "US"
+                        }
+                    },
+                    "videoId": "$videoId",
+                    "contentCheckOk": true,
+                    "racyCheckOk": true
+                }
+            """.trimIndent()
+
+            val request = okhttp3.Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .post(jsonBody.toRequestBody("application/json".toMediaType()))
+                .header("User-Agent", "com.google.ios.youtube/21.10.3 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)")
+                .header("X-Goog-Api-Format-Version", "2")
+                .header("X-YouTube-Client-Name", "5")
+                .header("X-YouTube-Client-Version", "21.10.3")
+                .build()
+
+            val root = http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@runCatching null
+                val bodyStr = response.body?.string() ?: return@runCatching null
+                JSONObject(bodyStr)
+            }
+
+            val status = root.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
+            if (!status.equals("OK", ignoreCase = true)) return@runCatching null
+
+            val streamingData = root.optJSONObject("streamingData") ?: return@runCatching null
+            val adaptive = streamingData.optJSONArray("adaptiveFormats") ?: return@runCatching null
+            val durationSec = root.optJSONObject("videoDetails")?.optString("lengthSeconds")?.toLongOrNull() ?: 0L
+
+            var pairedAudioUrl: String? = null
+            var bestAudioBitrate = 0
+            val extractedStreams = mutableListOf<YouTubeVideoStream>()
+            for (i in 0 until adaptive.length()) {
+                val f = adaptive.optJSONObject(i) ?: continue
+                val mime = f.optString("mimeType")
+                if (mime.contains("audio", ignoreCase = true)) {
+                    val aUrl = f.optString("url").takeIf { it.isNotBlank() } ?: continue
+                    val aBitrate = f.optInt("bitrate", 0)
+                    if (aBitrate > bestAudioBitrate || (mime.contains("opus", ignoreCase = true) && pairedAudioUrl == null)) {
+                        bestAudioBitrate = aBitrate
+                        pairedAudioUrl = aUrl
+                    }
+                    continue
+                }
+                if (!mime.contains("video", ignoreCase = true)) continue
+                val streamUrl = f.optString("url").takeIf { it.isNotBlank() } ?: continue
+                val height = f.optInt("height", 0).takeIf { it > 0 }
+                    ?: parseResolutionHeight(f.optString("qualityLabel"), 0)
+                val width = f.optInt("width", 0).takeIf { it > 0 }
+                val bitrate = f.optInt("bitrate", 0)
+
+                extractedStreams += YouTubeVideoStream(
+                    videoId = videoId,
+                    url = streamUrl,
+                    itag = f.optInt("itag", 0).takeIf { it > 0 },
+                    resolution = f.optString("qualityLabel").ifBlank { "${height}p" },
+                    height = height,
+                    width = width,
+                    bitrate = bitrate,
+                    mimeType = mime.substringBefore(";"),
+                    durationMs = durationSec.takeIf { it > 0 }?.times(1_000L),
+                    expiresAtEpochMs = now + 5 * 60 * 60 * 1000L,
+                    requestHeaders = mapOf(
+                        "User-Agent" to "com.google.ios.youtube/21.10.3 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
+                        "Range" to "bytes=0-",
+                    )
+                )
+            }
+            if (extractedStreams.isEmpty()) return@runCatching null
+
+            val streamsByHeight = extractedStreams
+                .filter { (it.height ?: 0) > 0 }
+                .groupBy { it.height!! }
+                .mapValues { (_, streams) ->
+                    streams.maxWithOrNull(
+                        compareBy<YouTubeVideoStream> {
+                            if (it.mimeType?.contains("mp4", ignoreCase = true) == true) 1 else 0
+                        }.thenBy { it.bitrate ?: 0 }
+                    )!!
+                }
+
+            val availableStreams = streamsByHeight.keys.sortedDescending().map { streamsByHeight[it]!! }
+            if (availableStreams.isEmpty()) return@runCatching null
+
+            val defaultStream = availableStreams.firstOrNull { it.height == 1080 }
+                ?: availableStreams.firstOrNull { it.height == 720 }
+                ?: availableStreams.first()
+
+            SyncedVideoStreamBundle(
+                videoId = videoId,
+                defaultStream = defaultStream,
+                availableStreams = availableStreams,
+                pairedAudioStreamUrl = pairedAudioUrl,
+                pairedAudioHeaders = mapOf(
+                    "User-Agent" to "com.google.ios.youtube/21.10.3 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
+                    "Range" to "bytes=0-",
+                ),
+            )
+        }.getOrNull()
     }
 
-    private fun probePlayableVideo(stream: YouTubeVideoStream): Boolean {
+    private fun parseResolutionHeight(resolution: String?, height: Int): Int {
+        if (height > 0) return height
+        // First number only: "1080p60" is 1080 tall.
+        return Regex("""\d+""").find(resolution.orEmpty())?.value?.toIntOrNull() ?: 0
+    }
+
+    internal fun probePlayableVideo(stream: YouTubeVideoStream): Boolean {
         val request = playbackProbeRequest(stream.url, stream.requestHeaders)
         val call = http.newCall(request)
         call.timeout().timeout(PROBE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -208,6 +336,7 @@ class YouTubeStreamExtractor @Inject constructor(
         return YouTubeAudioStream(
             videoId = videoId,
             url = content,
+            isDrc = isDrcAudioUrl(content.orEmpty()),
             itag = itag.takeIf { it >= 0 },
             mimeType = format?.mimeType,
             codec = codec?.takeIf(String::isNotBlank),
@@ -231,6 +360,7 @@ class YouTubeStreamExtractor @Inject constructor(
                 ?.toLongOrNull()
                 ?.times(1_000L)
                 ?: now + UNKNOWN_EXPIRY_TTL_MS,
+            userAgent = YOUTUBE_WEB_USER_AGENT,
         )
     }
 
@@ -285,11 +415,17 @@ class YouTubeStreamExtractor @Inject constructor(
     fun decipherStreamUrl(videoId: String, signatureCipher: String): String? {
         initialize()
         val parameters = "https://cipher.invalid/?$signatureCipher".toHttpUrlOrNull() ?: return null
-        var resolvedUrl = parameters.queryParameter("url") ?: return null
+        var resolvedUrl = parameters.queryParameter("url") ?: run {
+            Log.w("LastWaveCipher", "stage=parse outcome=missing-url")
+            return null
+        }
         val encryptedSignature = parameters.queryParameter("s")
         if (!encryptedSignature.isNullOrBlank()) {
             val signature = runCatching {
                 YoutubeJavaScriptPlayerManager.deobfuscateSignature(videoId, encryptedSignature)
+            }.onFailure { error ->
+                // Exception messages can contain URLs or cipher material: log types only.
+                Log.w("LastWaveCipher", "stage=signature error=${error.javaClass.simpleName} cause=${error.cause?.javaClass?.simpleName}")
             }.getOrNull() ?: return null
             if (resolvedUrl.toHttpUrlOrNull() == null) return null
             resolvedUrl = appendQueryParameterPreservingUrl(
@@ -354,16 +490,37 @@ class YouTubeStreamExtractor @Inject constructor(
 
 internal const val YOUTUBE_ORIGIN = "https://www.youtube.com"
 
-/** Same Accept headers as the player's [androidx.media3.datasource.DefaultHttpDataSource]. No two-byte Range. */
-internal fun playbackProbeRequest(url: String, headers: Map<String, String>): okhttp3.Request =
-    okhttp3.Request.Builder()
+/** Where googlevideo stops authorising some clients' URLs: the first MiB plays, the rest is 403. */
+internal const val PROBE_AUTH_BOUNDARY_BYTES = 1L * 1024 * 1024
+internal const val PROBE_WINDOW_BYTES = 1L * 1024 * 1024
+/** How much of the probe's answer must arrive, so a body that stalls after its headers fails. */
+internal const val PROBE_READ_BYTES = 16L * 1024
+
+/**
+ * A full 1 MiB window (two-byte probes hide media HTTP 403s), taken just past
+ * [PROBE_AUTH_BOUNDARY_BYTES] when the URL's `clen` says the file reaches it.
+ * A probe of the opening passed for URLs that serve only the first MiB, and
+ * the song then stopped about a minute in; reading where that cut-off bites
+ * rejects them before playback instead.
+ */
+internal fun playbackProbeRequest(url: String, headers: Map<String, String>): okhttp3.Request {
+    val length = url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()?.takeIf { it > 0L }
+    val start = if (length != null && length > PROBE_AUTH_BOUNDARY_BYTES + PROBE_READ_BYTES) {
+        PROBE_AUTH_BOUNDARY_BYTES
+    } else {
+        0L
+    }
+    val end = (start + PROBE_WINDOW_BYTES - 1).let { if (length != null) minOf(it, length - 1) else it }
+    return okhttp3.Request.Builder()
         .url(url)
         .header("Accept", "audio/*,*/*;q=0.8")
         .header("Accept-Encoding", "identity")
+        .header("Range", "bytes=$start-$end")
         .apply {
             headers.forEach { (name, value) -> header(name, value) }
         }
         .build()
+}
 
 /** HTTP 403 and 410 are not playable. A tiny 206 is only accepted when the open itself succeeded. */
 internal fun acceptsPlaybackProbe(code: Int, contentType: String): Boolean {

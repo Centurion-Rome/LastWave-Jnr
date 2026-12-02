@@ -1,5 +1,103 @@
 # Changelog
 
+## [5.3.0] - 2026-12-02
+
+### Changed
+- Merge upstream `Clash-Projects/LastWave-Native` through `8b21affc` (v5.3.0),
+  including the split full player, Liquid Glass navigation, Wear OS and Android
+  TV modules, and the refreshed download/lyrics pipeline.
+- Keep the Jnr analog VU meters (including fullscreen, album, artist, playlist,
+  discover and search screens) and offline playback of downloads.
+- Keep the offline-first launch path and automatic Downloads tab when the device
+  starts without connectivity.
+- Branding stays on the fork: LastWave-Jnr app/widget names, About release notes,
+  and fork source links.
+
+### Notes
+- This sync contains upstream's new `:core` and `:wear` modules and raises
+  `compileSdk` to 37; build with JDK 17 and the current Android SDK.
+- Version remains `5.3.0` (versionCode `34`) from upstream; the fork release bump
+  is a separate step.
+
+## [5.2.1] - 2026-11-13
+
+### ✨ What's New
+
+* **Downloads in Library:** Find your saved music and download count directly in **Library**.
+
+---
+
+### ⚡ Improved
+
+* **Queue & Navigation Motion:** Smoother drag reordering and release, with swipe-to-remove and undo. Navigation and the mini player now collapse together while scrolling, with matching glass styling.
+* **Quality Switching & Wavy Seekbar:** More reliable selected-quality startup, preloading and Bit-Perfect transitions. Restored the lighter wavy seekbar in player and lyrics views (**Experimental; off by default**).
+
+---
+
+### 🛠️ Fixed
+
+* **Downloads & 59-Second Stops:** Restored YouTube downloads, improved interrupted-download recovery, and corrected stream selection behind premature playback stops.
+* **Addon Playback & Offline Audio:** Prevented upgrades to a different recording or language. Corrected Atmos download labels and restored seeking/duration for newly downloaded FLAC tracks.
+* **Local Library:** Folder scans now follow your selected locations, remove out-of-scope entries and filter recordings while retaining likes and playlists.
+* **Likes, Playlists & Mixes:** Fixed guest/YouTube like sync, restored notification like/shuffle controls, corrected playlist sorting/counts, and made Start Mix update the queue correctly.
+* **Player, Lyrics & Appearance:** Fixed black screens when reopening the player mid-close, cleaned malformed fallback lyrics, and corrected artwork colours, widget layouts and header seams.
+* **Audio & Playback Crashes:** Fixed Parametric EQ and BotGuard crashes, and restored external Dolby/EQ session support.
+* **Listen Together:** Updated Jam server and invitation links. Also refreshed Italian translations.
+
+> [!NOTE]
+> Previously affected FLAC downloads need to be downloaded again to gain the seeking fix.
+
+## [5.2.0] - 2026-11-12
+
+### ✨ What's New
+
+* **Signature Liquid Glass Navigation Bar:** A new refractive glass selector lets you tap or drag between Feed, Stats and Library, with fluid motion and support for both navigation layouts. Available on **Android 13+** with **Settings → Appearance & Visuals → Liquid Glass** enabled.
+* **Local Music Hub & Library:** The Playlists tab is now **Library**, with a dedicated Local Songs hub for browsing songs, albums, artists and folders. Create offline playlists, keep local likes, search your device music, and view embedded or `.lrc` lyrics. Local playback now also supports **DSD (DSF / DFF) and AIFF** files.
+* **Adaptive Streaming & Per-Network Quality:** Keep listening on slower mobile connections with **Auto** streaming quality, which adjusts to your connection speed and buffer health to help reduce buffering. Choose separate quality settings for Wi-Fi and mobile data; mobile Auto stays within your Wi-Fi selection. The new **Settings → Audio & Playback → Auto upgrade to Hi-Res** toggle lets you control automatic lossless upgrades.
+* **Vietnamese Language Support:** Added Vietnamese to the app's language options.
+
+---
+
+### ⚡ Improved
+
+* **Performance & Background Resource Usage:** Reduced unnecessary redraws, CPU work and playback wakeups throughout the app. Hidden animations and background YouTube library polling now pause when they are not needed, while progress updates follow the visible player to keep playback responsive with less overhead.
+* **Smoother Scrolling & Player Opening:** Optimized Home shelves, artwork backgrounds, loading shimmers, downloads lists and mini-player gestures. The full player is prepared before its opening animation, reducing the initial stutter when expanding Now Playing.
+* **Faster Startup & Smarter Cache Controls:** Moved artwork cache scans and storage calculations off the main thread. Artwork and streamed audio now share one configurable cache budget, with limits up to **4 GB**, while saved downloads remain separate.
+* **Faster, Cleaner Quality Switching:** Improved stream alignment and sample-rate handling for mid-song quality changes, with faster repeat switches and a reliable **"Upgrading to" / "Switching to"** indicator. Refined handoffs also reduce jumps and crackling during lossless upgrades.
+* **Glass Headers, Artwork Themes & Synced Videos:** Content now scrolls beneath glass headers across more screens, and artist/album pages use unified full-bleed artwork. Now Playing artwork blends into the wallpaper theme with better color selection for monochrome covers. Synced music videos have improved matching and correct fullscreen landscape proportions.
+
+---
+
+### 🛠️ Fixed
+
+* **YouTube Music Playback Stopping Around 59 Seconds:** Fixed the stream and retry issues that could leave a song stuck around **59 seconds / one minute**. Playback now uses bounded media requests and can refresh expired or rejected stream URLs mid-song. Failed YouTube downloads also retry with a freshly resolved stream.
+* **VPN & Age-Restricted Playback:** Improved recovery through VPN/network drops, signed-in age-restricted stream resolution, and YouTube request retries so a failed request does not break later searches or playback.
+* **USB DAC, Loudness & Spatial Audio:** Fixed delayed volume changes on exclusive USB output, corrected loudness normalization and Dolby gain, and improved Cayin RU3 clock/feedback handling and spatial-audio routing. Added ALAC DASH playback support and improved selection of full-volume YouTube audio streams.
+* **Shuffle, Likes & Playlist Sync:** Shuffle now prioritizes unplayed songs. Fixed duplicate-song removal and saved playlist ordering, restored reliable connected YouTube playlist deletion, and combined local/YouTube likes into one heart button. Spotify playlist counts and live sync are more reliable.
+* **Search, Imports & Downloads:** Fixed stale search results and playlist previews, incorrect recording selection from track menus, and imports using a different playlist from the reviewed preview. Custom download folders retain their access permissions.
+* **Account & UI Stability:** Fixed false Last.fm logouts, older-Android notification and startup crashes, stale cover art, and several pagination and floating-control issues. Lyrics sharing keeps the selected song consistent, and player volume, lyric offsets and sleep-timer interactions now behave correctly.
+
+## [Unreleased]
+
+### Added & Improved
+- **Recommendation Provider Switch:** Settings → Spotify now offers a recommendation provider choice. Pick Spotify to seed Home shelves, Quick Picks, radio, Discover and mixes from your Spotify taste; the switch applies everywhere and invalidates the cached home feed. Spotify only supplies the seeds — tracks are matched back to playable YouTube Music, and any failure or empty answer silently keeps the YouTube Music graph, so playback never breaks.
+
+## [5.0.0] - 2026-10-30
+
+### Added & Improved
+- **LastWave Jam (Listen Together & Live Chat):** Host or join real-time synchronized listening rooms with friends, featuring low-latency playback sync, shared queue control, and built-in live room chat.
+- **Synced Music & Podcast Videos (With Lossless Audio):** Watch full Official Music Videos and video podcasts directly inside the player via a native high-frame-rate video surface, seamlessly synchronized to your active Hi-Res Lossless FLAC or Opus audio stream without sacrificing audio fidelity.
+- **Native Spotify Integration & Canvas:** Connect your Spotify account for native one-tap playlist and liked-track transfers alongside looping high-resolution Spotify Canvas visuals inside Now Playing.
+- **Full Podcast Support:** Browse, stream, and follow podcast shows and episodes with dedicated episode queues, chapter navigation, and persistent playback progress.
+- **Harmonic Automixing & Enhanced Crossfade:** Added intelligent beat- and tempo-aware automixing with upgraded dual-deck crossfade transitions for seamless, gap-free track blending.
+- **Overhauled Homepage & Discovery Algorithm:** Redesigned the Home screen with a dynamic YouTube Music–style feed backed by an upgraded recommendation and taste-matching engine for smarter daily mixes, quick picks, and personalized shelves.
+
+### Changed & Fixed
+- **Bit-Perfect & Zero-Distortion Audio Fixes:** Resolved USB DAC Exclusive Mode routing issues, hardware sample rate handshakes, and FLAC/PCM clipping or distortion artifacts across devices for a clean, untouched signal path.
+- **Refined Lyrics UI & Sync Stability:** Upgraded the real-time synchronized lyrics interface with smoother scroll physics, cleaner typography, improved word-by-word karaoke timing alignment, and higher overall rendering stability.
+- **Performance, Stability & Bug Fixes:** Eliminated idle recomposition overhead, scroll hitches, and UI glitches across the app alongside extensive under-the-hood stability and memory optimizations.
+- **Version Bump:** Bumped version to 5.0.0 (versionCode 27).
+
 ## [4.3.3] - 2026-10-25
 
 ### Changed
@@ -527,7 +625,7 @@ than a normal fast-forward. See the merge commit `e383162` for the full breakdow
 ### Added
 - **True Bit-Perfect Audio Pipeline:** Introduced true bit-perfect hardware output with native C++ round-to-nearest-even conversion (`lrintf` / `llround`) in `usb-audio-output.cpp`, eliminating 1-LSB negative sample truncation on 24-bit FLAC streams. Added direct C++ integer bit-depth packing to bypass JVM conversion overhead.
 - **Dual-Crystal UAC2 Hardware Clock Switching:** Integrated automatic parsing of UAC2 `CLOCK_SOURCE` and `CLOCK_SELECTOR` descriptors to switch dynamically between 44.1 kHz and 48 kHz oscillator families on supported DACs. Added smart Soxr resampling fallback for single-crystal DACs.
-- **Expanded Lyrics Ecosystem:** Added support for Apple Music, Better Lyrics, Bini, Musixmatch, and SimpMusic lyrics providers, accompanied by TTML Rich Sync syllable parsing and word-by-word karaoke line splitting.
+- **Expanded Lyrics Ecosystem:** Added support for Apple Music, Better Lyrics, Bini, and SimpMusic lyrics providers, accompanied by TTML Rich Sync syllable parsing and word-by-word karaoke line splitting.
 - **Fluid Artwork Background & Large Widget:** Added animated fluid gradient mesh backgrounds to the player sheet and introduced a new Large Now Playing home screen widget.
 
 ### Changed & Improved
@@ -560,6 +658,28 @@ than a normal fast-forward. See the merge commit `e383162` for the full breakdow
 - **Stability & Bug Fixes:** Fixed numerous reported issues across playback, downloads, recommendations, authentication, UI, and background behavior.
 
 ## Unreleased
+
+### Fixed
+- **Playback continuing after LastWave was swiped from Recents.**
+  `MusicPlaybackService.onTaskRemoved()` was a no-op that relied on
+  `android:stopWithTask="true"`, but the service deliberately stays a
+  media-playback foreground service whenever a track is loaded (even paused),
+  and Android does not stop a foreground service on task removal. Task removal
+  is now handled explicitly: playback stops and the service, cast session,
+  notification and wake/wifi locks are torn down, while the last queue is kept
+  restorable for the next launch. A new Audio & Playback toggle — "Stop
+  Playback When Swiped Away", on by default — preserves background playback
+  for users who want it.
+
+  Files changed:
+  `app/src/main/java/com/lastwave/app/playback/MusicPlaybackService.kt`,
+  `app/src/main/java/com/lastwave/app/playback/MusicPlayer.kt`,
+  `app/src/main/java/com/lastwave/app/data/local/SettingsPreferences.kt`,
+  `app/src/main/java/com/lastwave/app/ui/settings/SettingsViewModel.kt`,
+  `app/src/main/java/com/lastwave/app/ui/settings/SettingsScreen.kt`,
+  `app/src/main/java/com/lastwave/app/ui/settings/SettingsSearchIndex.kt`,
+  `app/src/main/res/values/strings.xml`,
+  `app/src/main/AndroidManifest.xml`
 
 ### Added
 - **One-tap "Save album to library" on the album detail screen (#79).**

@@ -1,3 +1,23 @@
+/*
+ * Copyright (C) 2026 LastWave Authors (https://github.com/Clash-Projects/LastWave-Native)
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ *
+ * This file is part of LastWave.
+ *
+ * LastWave is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * LastWave is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with LastWave. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 #include "AudioEngine.h"
 
 #include <soxr.h>
@@ -682,6 +702,16 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(
                 : recoveryGain * currentOutputVolume_;
             output[offset] *= gain;
             output[offset + 1U] *= gain;
+
+            if (!outputBitPerfect) {
+                float s0 = output[offset];
+                if (std::abs(s0) > 0.85F) s0 = std::tanh(s0);
+                output[offset] = std::clamp(s0, -0.98F, 0.98F);
+
+                float s1 = output[offset + 1U];
+                if (std::abs(s1) > 0.85F) s1 = std::tanh(s1);
+                output[offset + 1U] = std::clamp(s1, -0.98F, 0.98F);
+            }
         }
         lastOutput_[0] = output[(validFrames - 1U) * kOutputChannels];
         lastOutput_[1] = output[(validFrames - 1U) * kOutputChannels + 1U];

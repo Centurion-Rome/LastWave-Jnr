@@ -43,6 +43,15 @@ object OfflinePlaybackResolver {
     fun makeDownloadKey(title: String, artist: String): String =
         "${artist.trim().lowercase()}_${title.trim().lowercase()}"
 
+    /** Downloader filename sanitization. Must stay in sync with
+     *  `TrackDownloadManager.sanitizeFilename` so the probe builds the same
+     *  on-disk name the downloader wrote. */
+    fun sanitizeDownloadFilename(name: String): String =
+        name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifBlank { "track" }
+
+    /** Playable download extensions, in probe order. */
+    val DOWNLOAD_AUDIO_EXTENSIONS = listOf("flac", "m4a", "opus", "mp3", "webm")
+
     /**
      * Raw stored location for a download: MediaStore `content://` URI when
      * present, otherwise the filesystem path. Returns null when the record

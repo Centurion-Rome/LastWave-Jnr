@@ -13,6 +13,7 @@ import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.images.WebImage
 import com.lastwave.app.playback.MusicPlayer
+import com.lastwave.app.playback.*
 import com.lastwave.app.playback.MusicPlayerState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +43,13 @@ internal class CastPlayback(
         override fun onMetadataUpdated() = updateState()
     }
     private val progress = RemoteMediaClient.ProgressListener { _, _ -> updateState() }
+    private val castListener = object : com.google.android.gms.cast.Cast.Listener() {
+        override fun onVolumeChanged() {
+            val s = session ?: return
+            val vol = runCatching { s.volume.toFloat() }.getOrNull() ?: return
+            owner.onCastVolumeChanged(vol)
+        }
+    }
     private val listener = object : SessionManagerListener<CastSession> {
         override fun onSessionStarted(session: CastSession, id: String) = attach(session)
         override fun onSessionResumed(session: CastSession, suspended: Boolean) = attach(session)
@@ -67,7 +75,13 @@ internal class CastPlayback(
     private fun attach(newSession: CastSession) {
         client?.unregisterCallback(callback)
         client?.removeProgressListener(progress)
+        session?.removeCastListener(castListener)
         session = newSession
+        newSession.addCastListener(castListener)
+        val initialVol = runCatching { newSession.volume.toFloat() }.getOrNull()
+        if (initialVol != null) {
+            owner.onCastVolumeChanged(initialVol)
+        }
         client = newSession.remoteMediaClient
         client?.registerCallback(callback)
         client?.addProgressListener(progress, 500)
@@ -82,7 +96,9 @@ internal class CastPlayback(
         loading = true
         requestedPlaying = autoplay
         owner.castBuffering(autoplay)
-        client?.stop()
+        // After a natural end the receiver is already IDLE/FINISHED: a stop() there gets no
+        // reply, and the load queued right behind it could hang with the spinner forever.
+        client?.takeIf { it.playerState != MediaStatus.PLAYER_STATE_IDLE }?.stop()
         loadJob = scope.launch(Dispatchers.Main.immediate) {
             try {
                 val resolved = owner.resolveCastStream(track)
@@ -150,6 +166,13 @@ internal class CastPlayback(
         }
     }
 
+    fun setVolume(volume: Float) {
+        val s = session ?: return
+        runCatching {
+            s.setVolume(volume.toDouble().coerceIn(0.0, 1.0))
+        }.onFailure { android.util.Log.w("CastPlayback", "Could not set Cast volume", it) }
+    }
+
     fun disconnect() = castContext.sessionManager.endCurrentSession(true)
 
     private fun updateState() {
@@ -177,6 +200,7 @@ internal class CastPlayback(
         loadJob?.cancel()
         client?.unregisterCallback(callback)
         client?.removeProgressListener(progress)
+        session?.removeCastListener(castListener)
         client = null
         session = null
         contentId = null

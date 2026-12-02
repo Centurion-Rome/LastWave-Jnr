@@ -21,7 +21,9 @@ import com.lastwave.app.data.music.YouTubeMusicTrack
 import com.lastwave.app.data.music.YouTubePlaylistSummary
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.PlayableTrack
-import com.lastwave.app.data.repository.RelatedGraphRepository
+import com.lastwave.app.playback.toPlayableTrack
+import com.lastwave.app.data.music.toPlayableTrack
+import com.lastwave.app.data.recommend.RecommendationRepository
 import com.lastwave.app.data.ytmusic.YtMusicAuthManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -45,11 +48,15 @@ import javax.inject.Inject
 @Immutable
 data class FeedUiState(
     val isLoading: Boolean = true,
+    val isFeedUpdating: Boolean = false,
     val isRefreshing: Boolean = false,
+    val isRefreshIndicatorVisible: Boolean = false,
     val launchingRadio: String? = null,
     val error: String? = null,
     val avatarUrl: String? = null,
     val feedData: FeedData = FeedData(),
+    val lastCompletedFeed: FeedData? = null,
+    val freshPagedShelfTitles: Set<String> = emptySet(),
     val selectedChip: HomeChip? = null,
     val isChipLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
@@ -57,11 +64,18 @@ data class FeedUiState(
     val chipShelves: List<HomeShelf> = emptyList(),
     val chipContinuationToken: String? = null,
     val defaultContinuationToken: String? = null,
+    val chipBackgroundUrl: String? = null,
 ) {
     /** True when a mood/activity chip is active; synthetic sections are hidden in this mode. */
     val isChipActive: Boolean get() = selectedChip != null
     val homeChips: List<HomeChip> get() = feedData.homeChips
 }
+
+// Paging starts with the first shelves, while the rest of the feed is still
+// loading (waiting for all of it left the list ending for 10 s+). Once paging
+// has moved past page 1, a later feed update must not rewind the token.
+private fun FeedUiState.continuationAfterUpdate(fresh: String?): String? =
+    if (pagedShelves.isNotEmpty() && defaultContinuationToken != null) defaultContinuationToken else fresh
 
 @HiltViewModel
 class FeedViewModel @Inject constructor(
@@ -71,16 +85,40 @@ class FeedViewModel @Inject constructor(
     private val settingsPreferences: SettingsPreferences,
     private val musicPlayer: MusicPlayer,
     private val innerTube: InnerTubeMusicApi,
-    private val relatedGraph: RelatedGraphRepository,
+    private val recommendationRepository: RecommendationRepository,
     private val ytAuth: YtMusicAuthManager,
     private val homeRepository: com.lastwave.app.data.repository.HomeRepository,
     private val discoverRepository: com.lastwave.app.data.discover.DiscoverRepository,
+    private val genresRepository: com.lastwave.app.data.generate.GenresRepository,
+    private val previewQueueRepository: com.lastwave.app.data.queue.PreviewQueueRepository? = null,
 ) : ViewModel() {
 
+    val previewQueues: StateFlow<List<com.lastwave.app.data.queue.PreviewQueue>> =
+        previewQueueRepository?.previewQueues ?: MutableStateFlow(emptyList())
+
+    fun playPreviewQueue(queue: com.lastwave.app.data.queue.PreviewQueue) {
+        musicPlayer.playQueue(queue.tracks, 0, sourceLabel = queue.title)
+    }
+
+    private val recommendationExclusionKeys = discoverRepository.observeRecommendationExclusions()
+        .map { exclusions -> exclusions.mapTo(mutableSetOf()) { it.trackKey } }
+        .distinctUntilChanged()
+        .shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
     private val _uiState = MutableStateFlow(FeedUiState())
-    val uiState: StateFlow<FeedUiState> = _uiState.asStateFlow()
+    private val excludeRecommendations = recommendationExclusionFilter()
+    val uiState: StateFlow<FeedUiState> = combine(_uiState, recommendationExclusionKeys) { state, keys ->
+        excludeRecommendations(state, keys)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, FeedUiState())
     private val _discoveryTracks = MutableStateFlow<List<GeneratedTrack>>(emptyList())
-    val discoveryTracks: StateFlow<List<GeneratedTrack>> = _discoveryTracks.asStateFlow()
+    val discoveryTracks: StateFlow<List<GeneratedTrack>> = combine(_discoveryTracks, recommendationExclusionKeys) { tracks, keys ->
+        tracks.filterNot { it.key in keys }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val _isDiscoveryLoading = MutableStateFlow(false)
+    val isDiscoveryLoading: StateFlow<Boolean> = _isDiscoveryLoading.asStateFlow()
+    @Volatile private var discoveryGeneration = 0L
+
+    private val _topGenres = MutableStateFlow<List<String>>(emptyList())
+    val topGenres: StateFlow<List<String>> = _topGenres.asStateFlow()
 
     /** Ids of Home sections the user hid in Settings → Home sections. */
     val hiddenHomeSections: StateFlow<Set<String>> = settingsPreferences.settings
@@ -98,6 +136,28 @@ class FeedViewModel @Inject constructor(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val homeSectionsOrder: StateFlow<List<String>> = settingsPreferences.settings
+        .map { it.homeSectionsOrder }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val pinnedHomeSections: StateFlow<Set<String>> = settingsPreferences.settings
+        .map { it.pinnedHomeSections }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    fun togglePinHomeSection(sectionKey: String) {
+        viewModelScope.launch {
+            settingsPreferences.togglePinHomeSection(sectionKey)
+        }
+    }
+
+    fun hideHomeSection(sectionKey: String) {
+        viewModelScope.launch {
+            settingsPreferences.hideHomeSectionById(sectionKey)
+        }
+    }
+
     /** Podcast surfaces are hidden the moment the user turns them off. */
     val podcastsEnabled: StateFlow<Boolean> = settingsPreferences.settings
         .map { it.podcastsEnabled }
@@ -111,6 +171,7 @@ class FeedViewModel @Inject constructor(
 
     init {
         loadDiscovery()
+        loadTopGenres()
         viewModelScope.launch {
             // The podcast shelf is part of the feed, so flipping the setting
             // has to re-run the feed: the cached copy still holds the shelf.
@@ -124,35 +185,62 @@ class FeedViewModel @Inject constructor(
             ytAuth.awaitLoadedConnection()
             combine(ytAuth.connection, sessionPreferences.session) { connection, session ->
                 connection to session.username
-            }.distinctUntilChanged().collect { (connection, _) ->
+            }.distinctUntilChanged().collect { (connection, username) ->
                 feedJob?.cancel()
-                val cached = repository.getCachedFeed()
-                _uiState.value = FeedUiState(
-                    isLoading = cached == null,
-                    feedData = cached ?: FeedData(
-                        isYtConnected = connection.isConnected,
-                        ytAccountName = connection.accountName.takeIf { connection.isConnected },
-                    ),
-                )
+                val cached = repository.getCachedFeed(username.takeIf(String::isNotBlank), connection)
+                val ytPhoto = connection.photoUrl?.takeIf { connection.isConnected && it.isNotBlank() }
+                _uiState.update { current ->
+                    current.copy(
+                        isLoading = cached == null,
+                        avatarUrl = if (connection.isConnected) (ytPhoto ?: current.avatarUrl) else null,
+                        feedData = cached ?: FeedData(
+                            isYtConnected = connection.isConnected,
+                            ytAccountName = connection.accountName.takeIf { connection.isConnected },
+                        ),
+                        lastCompletedFeed = cached,
+                        defaultContinuationToken = cached?.homeContinuationToken,
+                    )
+                }
+                if (connection.isConnected && connection.photoUrl.isNullOrBlank()) {
+                    launch(Dispatchers.IO) {
+                        val info = runCatching { innerTube.fetchAccountInfo() }.getOrNull()
+                        if (info != null && !info.photoUrl.isNullOrBlank()) {
+                            ytAuth.updateAccountIdentity(info.accountName, info.channelHandle, info.photoUrl)
+                        }
+                    }
+                }
                 loadFeed()
             }
         }
         viewModelScope.launch {
-            val stats = homeRepository.fetchStats().getOrNull()
-            if (stats != null) {
-                _uiState.update { it.copy(avatarUrl = stats.avatarUrl) }
+            val stats = runCatching { homeRepository.fetchStats().getOrNull() }.getOrNull()
+            if (stats?.avatarUrl != null) {
+                _uiState.update { current ->
+                    if (current.avatarUrl.isNullOrBlank()) current.copy(avatarUrl = stats.avatarUrl) else current
+                }
             }
         }
     }
 
-    fun loadDiscovery() {
+    fun loadDiscovery(forceRotate: Boolean = false) {
+        val generation = ++discoveryGeneration
+        _isDiscoveryLoading.value = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val cached = discoverRepository.allowedCachedFeed()
-                val tracks = if (cached.isNotEmpty()) cached.take(8) else discoverRepository.nextBatch(8)
-                _discoveryTracks.value = tracks
+                val tracks = if (forceRotate) {
+                    discoverRepository.nextBatch(8)
+                } else if (cached.isNotEmpty()) {
+                    cached.take(8)
+                } else {
+                    discoverRepository.nextBatch(8)
+                }
+                if (discoveryGeneration == generation) _discoveryTracks.value = tracks
             } catch (_: Exception) {
-                // Non-destructive fallback if offline/failed
+                ensureActive()
+                if (discoveryGeneration == generation) _discoveryTracks.value = emptyList()
+            } finally {
+                if (discoveryGeneration == generation) _isDiscoveryLoading.value = false
             }
         }
     }
@@ -160,28 +248,41 @@ class FeedViewModel @Inject constructor(
     fun loadFeed() = fetchFeed(refreshing = false)
 
     fun refresh() {
-        loadDiscovery()
+        loadDiscovery(forceRotate = true)
+        loadTopGenres()
         fetchFeed(refreshing = true)
     }
 
+    fun loadTopGenres() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val stats = runCatching { genresRepository.fetchGenreStats("overall") }.getOrNull().orEmpty()
+            val list = if (stats.isNotEmpty()) {
+                stats.map { it.name.trim() }.filter { it.isNotBlank() }
+            } else {
+                listOf("Pop", "Rock", "Hip-Hop", "Indie", "Electronic", "R&B", "Metal", "Jazz", "Classical", "Lo-Fi", "Country", "Alternative")
+            }
+            _topGenres.value = list
+        }
+    }
+
     fun onVisible() {
-        if (feedJob?.isActive == true) return
+        if (feedJob?.isActive == true || _uiState.value.isLoading) return
         // ON_START fires on every return from a pushed screen (artist, album,
         // playlist...). Reloading the whole feed each time kept the tabs in
         // a near-constant loading state and hammered the network — only
         // refresh when there's nothing yet or the data is stale.
-        val hasContent = _uiState.value.feedData.quickPicks.isNotEmpty() ||
-            _uiState.value.feedData.topArtists.isNotEmpty() ||
-            _uiState.value.feedData.newReleases.isNotEmpty()
+        val hasContent = _uiState.value.feedData.hasContent
         val stale = System.currentTimeMillis() - lastLoadedMillis > STALE_AFTER_MILLIS
         if (!hasContent || stale) refresh()
     }
 
     fun playInfiniteRadio() {
-        val feed = _uiState.value.feedData
-        (feed.quickPicks + feed.ytLikedSongs + feed.freshFinds).randomOrNull()?.let {
-            playTrack(it, "Infinite Radio")
-        }
+        val state = uiState.value
+        val feed = if (state.isFeedUpdating) state.feedData else state.lastCompletedFeed ?: state.feedData
+        val excluded = recommendationExclusionKeys.replayCache.lastOrNull().orEmpty()
+        (feedQuickPicks(feed) + feed.ytLikedSongs + feed.freshFinds)
+            .filterNot { GeneratedTrack(it.title, it.artist).key in excluded }
+            .randomOrNull()?.let { playTrack(it, "Infinite Radio") }
     }
 
     fun playMix(mix: FeedMix) = playTrack(mix.seed, mix.title)
@@ -195,16 +296,18 @@ class FeedViewModel @Inject constructor(
             val self = coroutineContext[Job]
             _uiState.update {
                 it.copy(
-                    isLoading = !refreshing || it.isLoading,
+                    isLoading = it.isLoading || (!refreshing && !it.feedData.hasContent),
+                    isFeedUpdating = true,
                     isRefreshing = refreshing,
+                    isRefreshIndicatorVisible = refreshing,
                     error = null,
                     selectedChip = if (refreshing) null else it.selectedChip,
                     isChipLoading = if (refreshing) false else it.isChipLoading,
                     isLoadingMore = if (refreshing) false else it.isLoadingMore,
-                    pagedShelves = if (refreshing) emptyList() else it.pagedShelves,
                     chipShelves = if (refreshing) emptyList() else it.chipShelves,
                     chipContinuationToken = if (refreshing) null else it.chipContinuationToken,
                     defaultContinuationToken = if (refreshing) null else it.defaultContinuationToken,
+                    chipBackgroundUrl = if (refreshing) null else it.chipBackgroundUrl,
                 )
             }
             try {
@@ -216,10 +319,13 @@ class FeedViewModel @Inject constructor(
                         sessionPreferences.session.value.username.takeIf(String::isNotBlank) == username
                     ) {
                         _uiState.update {
+                            val (visible, pages) = retainFeedSections(it.feedData, it.pagedShelves, update)
                             it.copy(
-                                feedData = update,
-                                defaultContinuationToken = update.homeContinuationToken ?: it.defaultContinuationToken,
+                                feedData = visible,
+                                pagedShelves = pages,
+                                defaultContinuationToken = it.continuationAfterUpdate(visible.homeContinuationToken ?: it.defaultContinuationToken),
                                 isLoading = false,
+                                isRefreshIndicatorVisible = false,
                             )
                         }
                     }
@@ -228,24 +334,39 @@ class FeedViewModel @Inject constructor(
                 if (ytAuth.connection.value != connection ||
                     sessionPreferences.session.value.username.takeIf(String::isNotBlank) != username
                 ) return@launch
-                val stats = homeRepository.fetchStats().getOrNull()
                 _uiState.update {
+                    val (visible, pages) = retainFeedSections(it.feedData, it.pagedShelves, data)
                     it.copy(
                         isLoading = false,
+                        isFeedUpdating = false,
                         isRefreshing = false,
-                        feedData = data,
-                        defaultContinuationToken = data.homeContinuationToken,
+                        isRefreshIndicatorVisible = false,
+                        feedData = visible,
+                        pagedShelves = pages,
+                        lastCompletedFeed = data,
+                        freshPagedShelfTitles = emptySet(),
+                        defaultContinuationToken = it.continuationAfterUpdate(data.homeContinuationToken),
                         error = null,
-                        avatarUrl = stats?.avatarUrl ?: it.avatarUrl,
                     )
                 }
                 lastLoadedMillis = System.currentTimeMillis()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
+                val stats = runCatching { homeRepository.fetchStats().getOrNull() }.getOrNull()
+                ensureActive()
+                if (ytAuth.connection.value == connection &&
+                    sessionPreferences.session.value.username.takeIf(String::isNotBlank) == username
+                ) {
+                    _uiState.update { current ->
+                        if (current.avatarUrl.isNullOrBlank() && stats?.avatarUrl != null) {
+                            current.copy(avatarUrl = stats.avatarUrl)
+                        } else {
+                            current
+                        }
+                    }
+                }
             } catch (_: Exception) {
                 ensureActive()
                 _uiState.update {
-                    it.copy(isLoading = false, isRefreshing = false, error = appContext.getString(com.lastwave.app.R.string.feed_update_error))
+                    it.copy(isLoading = false, isFeedUpdating = false, isRefreshing = false, isRefreshIndicatorVisible = false, error = appContext.getString(com.lastwave.app.R.string.feed_update_error))
                 }
             } finally {
                 // Every exit above the success path — cancellation mid-load
@@ -254,7 +375,7 @@ class FeedViewModel @Inject constructor(
                 // fully-loaded content. Only the job that still owns the state
                 // may clear it, so a newer feed job's flags are never reset.
                 if (feedJob === self) {
-                    _uiState.update { it.copy(isRefreshing = false) }
+                    _uiState.update { it.copy(isFeedUpdating = false, isRefreshing = false, isRefreshIndicatorVisible = false) }
                 }
             }
         }
@@ -268,32 +389,35 @@ class FeedViewModel @Inject constructor(
      * Selecting a new chip cancels any in-flight requests, hides synthetic sections,
      * and displays only the chip's YTM carousel shelves.
      */
-    fun onHomeChipSelected(chip: HomeChip) = selectChip(chip)
+    fun onHomeChipSelected(chip: HomeChip?) = selectChip(chip)
 
     fun selectChip(chip: HomeChip?) {
         val currentSelected = _uiState.value.selectedChip
+        chipJob?.cancel()
+        loadMoreJob?.cancel()
+        val currentGen = ++requestGeneration
         if (chip == null || chip == currentSelected) {
-            chipJob?.cancel()
             _uiState.update {
                 it.copy(
                     selectedChip = null,
                     isChipLoading = false,
+                    isLoadingMore = false,
                     chipShelves = emptyList(),
                     chipContinuationToken = null,
+                    chipBackgroundUrl = null,
                 )
             }
             return
         }
 
-        chipJob?.cancel()
-        loadMoreJob?.cancel()
-        val currentGen = ++requestGeneration
         _uiState.update {
             it.copy(
                 selectedChip = chip,
                 isChipLoading = true,
+                isLoadingMore = false,
                 chipShelves = emptyList(),
                 chipContinuationToken = null,
+                chipBackgroundUrl = null,
                 error = null,
             )
         }
@@ -308,6 +432,7 @@ class FeedViewModel @Inject constructor(
                         isChipLoading = false,
                         chipShelves = page.shelves,
                         chipContinuationToken = page.continuationToken,
+                        chipBackgroundUrl = page.backgroundUrl,
                     )
                 }
             } catch (cancellation: CancellationException) {
@@ -319,6 +444,7 @@ class FeedViewModel @Inject constructor(
                         it.copy(
                             selectedChip = null,
                             isChipLoading = false,
+                            chipBackgroundUrl = null,
                             error = appContext.getString(com.lastwave.app.R.string.feed_update_error),
                         )
                     }
@@ -341,7 +467,7 @@ class FeedViewModel @Inject constructor(
         val token = if (isChipActive) {
             state.chipContinuationToken
         } else {
-            state.defaultContinuationToken ?: state.feedData.homeContinuationToken
+            state.defaultContinuationToken
         }
         if (token.isNullOrBlank()) return
 
@@ -356,28 +482,38 @@ class FeedViewModel @Inject constructor(
                 ensureActive()
                 if (requestGeneration != currentGen || _uiState.value.selectedChip != activeChip) return@launch
 
-                val existingShelves = if (isChipActive) {
-                    _uiState.value.chipShelves
-                } else {
-                    _uiState.value.feedData.nativeShelves + _uiState.value.pagedShelves
-                }
-                val existingKeys = existingShelves.map(::shelfFingerprint).toSet()
-
-                val newShelves = nextPage.shelves.filter { shelf ->
-                    shelf.items.isNotEmpty() && shelfFingerprint(shelf) !in existingKeys
-                }
-
                 _uiState.update { current ->
                     if (isChipActive) {
+                        val existingKeys = current.chipShelves.map(::shelfFingerprint).toSet()
+                        val newShelves = nextPage.shelves.filter { it.items.isNotEmpty() && shelfFingerprint(it) !in existingKeys }
                         current.copy(
                             isLoadingMore = false,
                             chipShelves = current.chipShelves + newShelves,
                             chipContinuationToken = nextPage.continuationToken,
                         )
                     } else {
+                        val returned = nextPage.shelves.filter { it.items.isNotEmpty() }
+                        val byTitle = returned.associateBy { it.title.trim().lowercase() }
+                        val freshTitles = current.lastCompletedFeed?.nativeShelves.orEmpty()
+                            .filter { it.items.isNotEmpty() }.map { it.title.trim().lowercase() }.toSet() + current.freshPagedShelfTitles
+                        fun updateStale(shelves: List<HomeShelf>) = shelves.map { old ->
+                            val key = old.title.trim().lowercase()
+                            if (current.lastCompletedFeed != null && key !in freshTitles) {
+                                byTitle[key]?.copy(title = old.title) ?: old
+                            } else old
+                        }
+                        val native = updateStale(current.feedData.nativeShelves)
+                        val pages = updateStale(current.pagedShelves)
+                        val existingKeys = (native + pages).map(::shelfFingerprint).toSet()
+                        val newShelves = returned.filter { shelfFingerprint(it) !in existingKeys }
                         current.copy(
                             isLoadingMore = false,
-                            pagedShelves = current.pagedShelves + newShelves,
+                            feedData = current.feedData.copy(nativeShelves = native),
+                            pagedShelves = pages + newShelves,
+                            lastCompletedFeed = current.lastCompletedFeed?.let {
+                                it.copy(nativeShelves = mergeFeedShelves(it.nativeShelves, returned))
+                            },
+                            freshPagedShelfTitles = current.freshPagedShelfTitles + byTitle.keys,
                             defaultContinuationToken = nextPage.continuationToken,
                         )
                     }
@@ -402,9 +538,26 @@ class FeedViewModel @Inject constructor(
         val firstId = when (val item = shelf.items.firstOrNull()) {
             is HomeShelfItem.Track -> item.track.videoId
             is HomeShelfItem.Playlist -> item.playlist.id
+            is HomeShelfItem.PodcastEpisode -> item.videoId
+            is HomeShelfItem.PodcastShow -> item.browseId
             null -> ""
         }
         return "${shelf.title.trim().lowercase()}_$firstId"
+    }
+
+    fun playPodcastEpisode(
+        episode: HomeShelfItem.PodcastEpisode,
+        queue: List<HomeShelfItem.PodcastEpisode> = listOf(episode),
+        sourceLabel: String = "Podcasts",
+    ) {
+        val tracks = queue.map { it.toPlayableTrack() }
+        val index = queue.indexOfFirst { it.videoId == episode.videoId }.coerceAtLeast(0)
+        musicPlayer.playPodcastQueue(
+            tracks = tracks,
+            startIndex = index,
+            startPositionMs = 0L,
+            sourceLabel = episode.showName?.takeIf { it.isNotBlank() } ?: sourceLabel,
+        )
     }
 
     fun playTrack(track: YouTubeMusicTrack, sourceLabel: String = "Feed") {
@@ -471,6 +624,11 @@ class FeedViewModel @Inject constructor(
         )
     }
 
+    private suspend fun filterRecommendedSongs(tracks: List<YouTubeMusicTrack>): List<YouTubeMusicTrack> {
+        val excluded = discoverRepository.recommendationExclusionKeys()
+        return tracks.filterNot { GeneratedTrack(it.title, it.artist).key in excluded }
+    }
+
     fun playArtistRadio(artist: FeedArtist) {
         viewModelScope.launch {
             val seeds = try {
@@ -485,14 +643,20 @@ class FeedViewModel @Inject constructor(
             } ?: seeds.firstOrNull()
             val related = seed?.let {
                 try {
-                    relatedGraph.relatedFor(it.videoId, limit = 25, prefetchStreams = false)
+                    recommendationRepository.relatedFor(
+                        seedVideoId = it.videoId,
+                        title = it.title,
+                        artist = it.artist,
+                        limit = 25,
+                        durationSeconds = it.durationSeconds,
+                    )
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (_: Exception) {
                     emptyList()
                 }
             }.orEmpty()
-            val songs = (listOfNotNull(seed) + related).distinctBy(YouTubeMusicTrack::videoId)
+            val songs = filterRecommendedSongs((listOfNotNull(seed) + related).distinctBy(YouTubeMusicTrack::videoId))
             if (songs.isNotEmpty()) {
                 playTracksQueue(songs, startIndex = 0, sourceLabel = "${artist.name} Radio")
             }
@@ -504,25 +668,36 @@ class FeedViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(launchingRadio = title) }
             try {
-                val seeds = try {
-                    innerTube.searchSongs(query, limit = 8, prefetchStreams = false)
+                // 1. Fetch real genre discovery tracks matching this exact genre from genresRepository
+                val genreTracks = try {
+                    genresRepository.discoverMore(query)
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (_: Exception) {
                     emptyList()
                 }
-                val seed = seeds.take(5).randomOrNull()
-                val related = seed?.let {
-                    try {
-                        relatedGraph.relatedFor(it.videoId, limit = 24, prefetchStreams = false)
+
+                if (genreTracks.isNotEmpty()) {
+                    val playable = genreTracks.map { it.toPlayableTrack() }
+                    musicPlayer.playQueue(
+                        playable,
+                        startIndex = 0,
+                        sourceLabel = title,
+                        enableRadioContinuation = true,
+                    )
+                } else {
+                    // Fallback to exact search query for this genre
+                    val searchResults = try {
+                        innerTube.searchSongs("$query songs", limit = 25, prefetchStreams = false)
                     } catch (cancellation: CancellationException) {
                         throw cancellation
                     } catch (_: Exception) {
                         emptyList()
                     }
-                }.orEmpty()
-                val songs = (listOfNotNull(seed) + related).distinctBy(YouTubeMusicTrack::videoId)
-                if (songs.isNotEmpty()) playTracksQueue(songs, sourceLabel = title)
+                    if (searchResults.isNotEmpty()) {
+                        playTracksQueue(filterRecommendedSongs(searchResults), sourceLabel = title)
+                    }
+                }
             } finally {
                 _uiState.update { it.copy(launchingRadio = null) }
             }
@@ -633,6 +808,10 @@ class FeedViewModel @Inject constructor(
             ),
             sourceLabel = "Quick Picks",
         )
+    }
+
+    fun warmQuickPicks(tracks: List<YouTubeMusicTrack>) {
+        musicPlayer.warmLikelyPlays(tracks.map { it.toPlayableTrack() })
     }
 
     private fun YouTubeMusicTrack.toPlayableTrack(): PlayableTrack = PlayableTrack(

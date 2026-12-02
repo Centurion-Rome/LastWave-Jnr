@@ -22,17 +22,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.HighQuality
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -83,6 +83,7 @@ import com.lastwave.app.data.genre.GenreResolver
 import com.lastwave.app.data.local.db.DownloadedTrackDao
 import com.lastwave.app.data.local.db.DownloadedTrackEntity
 import com.lastwave.app.data.local.SessionPreferences
+import com.lastwave.app.data.local.awaitLoadedSession
 import com.lastwave.app.data.model.RecentTracksEnvelope
 import com.lastwave.app.data.music.InnerTubeMusicApi
 import com.lastwave.app.data.network.LastFmApiService
@@ -96,48 +97,21 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.net.URLEncoder
+import com.lastwave.app.data.network.ITunesSearchClient
+import com.lastwave.app.data.network.ITunesSong
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
-
-@Serializable
-private data class ITunesTrackResult(
-    val artistName: String? = null,
-    val collectionName: String? = null,
-    @SerialName("trackName") val trackName: String? = null,
-    val primaryGenreName: String? = null,
-    val releaseDate: String? = null,
-    val trackNumber: Int? = null,
-    val trackCount: Int? = null,
-    val discNumber: Int? = null,
-    val discCount: Int? = null,
-    val trackTimeMillis: Long? = null,
-    val copyright: String? = null,
-    val contentAdvisoryRating: String? = null,
-    @SerialName("isStreamable") val isStreamable: Boolean? = null,
-)
-
-@Serializable
-private data class ITunesSearchResponse(
-    val resultCount: Int = 0,
-    val results: List<ITunesTrackResult> = emptyList(),
-)
 
 data class TrackSpecs(
     val title: String,
@@ -244,7 +218,7 @@ class TrackDetailsViewModel @Inject constructor(
     private val lastFmApi: LastFmApiService,
     private val sessionPreferences: SessionPreferences,
     private val genreResolver: GenreResolver,
-    private val okHttpClient: OkHttpClient,
+    private val iTunesSearchClient: ITunesSearchClient,
     private val canvasRepository: CanvasRepository,
 ) : ViewModel() {
 
@@ -338,7 +312,7 @@ class TrackDetailsViewModel @Inject constructor(
                 }
 
                 // 1. Fetch Last.fm Scrobble Stats & History
-                val session = runCatching { sessionPreferences.session.first() }.getOrNull()
+                val session = runCatching { sessionPreferences.awaitLoadedSession() }.getOrNull()
                 var wikiSummary: String? = null
                 if (session != null && session.apiKey.isNotBlank()) {
                     var userPlays = 0L
@@ -614,19 +588,9 @@ class TrackDetailsViewModel @Inject constructor(
         }
     }
 
-    private fun fetchITunesMetadata(title: String, artist: String): ITunesTrackResult? {
-        val term = "$title $artist"
-        val url = "https://itunes.apple.com/search?term=${URLEncoder.encode(term, "UTF-8")}&media=music&entity=song&limit=3"
-        val request = Request.Builder().url(url).build()
-        val response = okHttpClient.newCall(request).execute()
-        if (!response.isSuccessful) return null
-        val body = response.body?.string().orEmpty()
-        val parsed = json.decodeFromString<ITunesSearchResponse>(body)
-        // Best match: prefer exact title+artist match
-        return parsed.results.firstOrNull { result ->
-            result.trackName.equals(title, ignoreCase = true) &&
-                result.artistName?.contains(artist, ignoreCase = true) == true
-        } ?: parsed.results.firstOrNull()
+    private suspend fun fetchITunesMetadata(title: String, artist: String): ITunesSong? {
+        return iTunesSearchClient.searchBestMatch(title, artist)
+            ?: iTunesSearchClient.searchSongs("$title $artist", limit = 3).firstOrNull()
     }
 
     private fun formatReleaseDate(isoDate: String): String? {
@@ -727,7 +691,7 @@ fun TrackDetailsSheet(
                         name = title,
                         artist = artist,
                         embeddedUrl = artworkUrl,
-                        fallbackIcon = Icons.Filled.MusicNote,
+                        fallbackIcon = Icons.Rounded.MusicNote,
                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)),
                     )
                 }
@@ -792,7 +756,7 @@ fun TrackDetailsSheet(
                         ),
                         modifier = Modifier.weight(1f).height(46.dp),
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.details_play_track), fontWeight = FontWeight.Bold)
                     }
@@ -815,7 +779,7 @@ fun TrackDetailsSheet(
                     modifier = Modifier.weight(1f).height(46.dp),
                 ) {
                     Icon(
-                        if (currentSpecs.downloadedEntity != null) Icons.Filled.CheckCircle else Icons.Filled.Download,
+                        if (currentSpecs.downloadedEntity != null) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -890,7 +854,7 @@ fun TrackDetailsSheet(
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.details_track_info), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
@@ -961,7 +925,7 @@ fun TrackDetailsSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Album, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Album, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.details_about), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
@@ -993,7 +957,7 @@ fun TrackDetailsSheet(
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.HighQuality, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.HighQuality, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.details_stream_specs), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
@@ -1022,7 +986,7 @@ fun TrackDetailsSheet(
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.details_offline_storage), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
