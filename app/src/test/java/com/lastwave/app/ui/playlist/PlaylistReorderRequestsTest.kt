@@ -63,6 +63,7 @@ class PlaylistReorderRequestsTest {
         coEvery { library.refresh() } returns Unit
         every { spotify.isConnected } returns MutableStateFlow(false)
         every { settings.settings } returns MutableStateFlow(MiscSettings())
+        every { settings.reorderUnlockedPlaylistIds } returns MutableStateFlow(emptySet())
         every { exportEvents.failures } returns MutableSharedFlow()
         viewModel = PlaylistViewModel(
             repository, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),

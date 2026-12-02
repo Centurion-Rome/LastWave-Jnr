@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.3.1] - 2026-12-02
+
+### Fixed
+- Merge upstream `Clash-Projects/LastWave-Native` through `7b724459`: USB DAC
+  Selector Unit topology is resolved and the UAC1 endpoint rate is set after the
+  alt-setting switch (#837).
+
 ## [5.3.0] - 2026-12-02
 
 ### Changed

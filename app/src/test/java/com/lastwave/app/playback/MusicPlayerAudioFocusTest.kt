@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
@@ -31,8 +32,9 @@ class MusicPlayerAudioFocusTest {
         val scope = CoroutineScope(Job().apply { cancel() })
         val player = MusicPlayer(
             context = context,
+            http = mockk(relaxed = true),
             innerTube = mockk(relaxed = true),
-            relatedGraph = mockk(relaxed = true),
+            recommendationRepository = mockk(relaxed = true),
             losslessMusicApi = mockk(relaxed = true),
             moduleDrmFactory = mockk(relaxed = true),
             moduleManager = mockk(relaxed = true),
@@ -52,6 +54,15 @@ class MusicPlayerAudioFocusTest {
             internalDirectOutput = mockk(relaxed = true),
             podcastProgressStore = mockk(relaxed = true),
             autoEqController = mockk(relaxed = true),
+            lyricsRepository = mockk(relaxed = true),
+            jamRepository = mockk(relaxed = true),
+            // A relaxed Lazy's get() returns a bare Object (erased generic); init dereferences it.
+            autoMixCoordinator = mockk { every { get() } returns mockk(relaxed = true) },
+            musicHapticsController = mockk(relaxed = true),
+            networkMonitor = mockk(relaxed = true),
+            ytMusicAuthManager = mockk(relaxed = true),
+            loudnessPrefs = mockk(relaxed = true),
+            previewQueueRepository = mockk(relaxed = true),
         )
         listOf("requestMediaAudioFocus", "abandonMediaAudioFocus").forEach { name ->
             MusicPlayer::class.java.getDeclaredMethod(name).apply { isAccessible = true }.invoke(player)
