@@ -276,7 +276,8 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
             // pause parks the fade instead of counting down underneath it.
             val incomingPos = runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
             val progress = (incomingPos.toFloat() / overlapDurationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
-            if (progress >= 1f || outgoing.playerError != null) {
+            // A failed resolve of a new song must not leave the old one playing.
+            if (progress >= 1f || outgoing.playerError != null || _state.value.error != null) {
                 cancelCrossfade()
             } else {
                 // Perceptual fade: outgoing ramps down, incoming ramps up.
@@ -440,11 +441,8 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
      */
     @MainThread
 internal fun MusicPlayer.crossfadeToQueueItem(index: Int): Boolean {
-        val autoMix = autoMixCoordinator.get()
-        if (!(crossfadeEnabled || autoMix.isEnabled) || bitPerfectEnabled || hotSwapActive ||
-            outgoingPlayer != null || autoMix.isBlending || !player.isPlaying ||
-            _state.value.current?.mediaType == MediaType.PODCAST_EPISODE ||
-            index !in 0 until player.mediaItemCount || index == player.currentMediaItemIndex
+        if (!canFadeOnUserSwitch() || index !in 0 until player.mediaItemCount ||
+            index == player.currentMediaItemIndex
         ) {
             return false
         }
@@ -453,21 +451,99 @@ internal fun MusicPlayer.crossfadeToQueueItem(index: Int): Boolean {
         if (item.localConfiguration?.uri?.scheme?.let { it != "lastwave" } != true || stream?.isExpired() == true) {
             return false
         }
-        autoMix.endTransition()
+        autoMixCoordinator.get().endTransition()
         armCrossfadeStandby(index, item)
         val standby = currentStandby() ?: return false
         // AutoMix may have cued the standby at its mix-in point; a skip starts at 0:00.
         if (standby.currentPosition > 0L) standby.seekTo(index, 0L)
-        // A skip fades as long as the user's transition setting; AutoMix in
-        // Auto mode has no fixed length, so it gets AUTOMIX_SKIP_FADE_MS.
-        val overlapMs = when {
+        handOffCrossfade(standby, userSwitchFadeMs(), Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
+        return true
+    }
+
+    /**
+     * Starting a new song/queue while one plays: the old song keeps sounding
+     * on [outgoingPlayer] and the new queue is loaded onto the (emptied)
+     * standby, which becomes [player]. The fade is driven off the new
+     * player's position, so the old song stays at full level until the new
+     * one has resolved and actually plays. False = caller stops the player.
+     */
+    @MainThread
+internal fun MusicPlayer.fadeIntoNewQueue(): Boolean {
+        if (!canFadeOnUserSwitch()) return false
+        autoMixCoordinator.get().endTransition()
+        val standby = standbyOrCreate()
+        standby.stop()
+        standby.clearMediaItems()
+        playerToSink[standby]?.setOutputSampleRateOverride(null)
+        standbyQueue = emptyList()
+        standbyIndex = C.INDEX_UNSET
+        promoteStandby(standby, userSwitchFadeMs())
+        // Kept true so updateCrossfade holds the old song playing during the resolve.
+        standby.playWhenReady = true
+        android.util.Log.i(
+            "MusicPlayer",
+            "Crossfade: new queue, fading out '${outgoingPlayer?.currentMediaItem?.mediaMetadata?.title}' " +
+                "(overlap ${overlapDurationMs}ms)",
+        )
+        return true
+    }
+
+    /** A user-started switch (skip or new song) may fade instead of cutting. */
+    @MainThread
+private fun MusicPlayer.canFadeOnUserSwitch(): Boolean {
+        val autoMix = autoMixCoordinator.get()
+        return (crossfadeEnabled || autoMix.isEnabled) && !bitPerfectEnabled && !hotSwapActive &&
+            outgoingPlayer == null && !autoMix.isBlending && player.isPlaying &&
+            _state.value.current?.mediaType != MediaType.PODCAST_EPISODE
+    }
+
+    /**
+     * A user switch fades as long as the user's transition setting; AutoMix in
+     * Auto mode has no fixed length, so it gets AUTOMIX_SKIP_FADE_MS.
+     */
+private fun MusicPlayer.userSwitchFadeMs(): Long {
+        val settings = autoMixCoordinator.get().settings
+        return when {
             crossfadeEnabled -> crossfadeDurationMs
-            autoMix.settings.durationMode == com.lastwave.app.playback.automix.api.TransitionDurationMode.MANUAL ->
-                autoMix.settings.targetDurationSeconds * 1_000L
+            settings.durationMode == com.lastwave.app.playback.automix.api.TransitionDurationMode.MANUAL ->
+                settings.targetDurationSeconds * 1_000L
             else -> AUTOMIX_SKIP_FADE_MS
         }
-        handOffCrossfade(standby, overlapMs, Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
-        return true
+    }
+
+    /**
+     * Makes [standby] the live player at volume 0; the old one keeps playing
+     * as [outgoingPlayer] until updateCrossfade has faded it out.
+     */
+    @MainThread
+private fun MusicPlayer.promoteStandby(standby: ExoPlayer, overlapMs: Long) {
+        val outgoing = player
+        overlapDurationMs = overlapMs
+        outgoing.volume = 1f
+        standby.volume = 0f
+        outgoing.removeListener(listener)
+        outgoing.setAudioAttributes(outgoing.audioAttributes, false)
+        outgoing.repeatMode = Player.REPEAT_MODE_OFF
+        outgoing.shuffleModeEnabled = false
+        if (outgoing.currentMediaItemIndex != C.INDEX_UNSET && outgoing.mediaItemCount > outgoing.currentMediaItemIndex + 1) {
+            runCatching {
+                outgoing.removeMediaItems(outgoing.currentMediaItemIndex + 1, outgoing.mediaItemCount)
+            }
+        }
+        outgoingPlayer = outgoing
+        activePlayer = standby
+        musicHapticsController.bindToPlayer(standby)
+        musicHapticsController.onAudioSessionIdChanged(standby.audioSessionId)
+        standby.addListener(listener)
+        // Keep handleAudioFocus = false: LastWave manages audio focus manually via requestMediaAudioFocus().
+        // Setting true here activates ExoPlayer's internal AudioFocusManager which steals focus, causing Android
+        // to send AUDIOFOCUS_LOSS (-1) to LastWave's own focus listener, immediately pausing playback.
+        standby.setAudioAttributes(standby.audioAttributes, false)
+        // The standby is now the live player; the outgoing one is the next
+        // standby. Cleared so the downloader resumes caching the new track.
+        crossfadeStandbyArmed = false
+        crossfadeStandbyPreparing = false
+        lastCrossfadeLogKey = null
     }
 
     /**
@@ -497,34 +573,9 @@ internal fun MusicPlayer.handOffCrossfade(
         standby.shuffleModeEnabled = outgoing.shuffleModeEnabled
         standby.repeatMode = outgoing.repeatMode
         standby.playbackParameters = outgoing.playbackParameters
-        overlapDurationMs = overlapMs
-        outgoing.volume = 1f
-        standby.volume = 0f
-        outgoing.removeListener(listener)
-        outgoing.setAudioAttributes(outgoing.audioAttributes, false)
-        outgoing.repeatMode = Player.REPEAT_MODE_OFF
-        outgoing.shuffleModeEnabled = false
-        if (outgoing.currentMediaItemIndex != C.INDEX_UNSET && outgoing.mediaItemCount > outgoing.currentMediaItemIndex + 1) {
-            runCatching {
-                outgoing.removeMediaItems(outgoing.currentMediaItemIndex + 1, outgoing.mediaItemCount)
-            }
-        }
-        outgoingPlayer = outgoing
-        activePlayer = standby
-        musicHapticsController.bindToPlayer(standby)
-        musicHapticsController.onAudioSessionIdChanged(standby.audioSessionId)
-        standby.addListener(listener)
-        // Keep handleAudioFocus = false: LastWave manages audio focus manually via requestMediaAudioFocus().
-        // Setting true here activates ExoPlayer's internal AudioFocusManager which steals focus, causing Android
-        // to send AUDIOFOCUS_LOSS (-1) to LastWave's own focus listener, immediately pausing playback.
-        standby.setAudioAttributes(standby.audioAttributes, false)
+        promoteStandby(standby, overlapMs)
         // Hand-off never starts the next song behind a pause.
         if (outgoing.playWhenReady) standby.play()
-        // The standby is now the live player; the outgoing one is the next
-        // standby. Cleared so the downloader resumes caching the new track.
-        crossfadeStandbyArmed = false
-        crossfadeStandbyPreparing = false
-        lastCrossfadeLogKey = null
         _state.update { it.copy(isCrossfading = true) }
         android.util.Log.i(
             "MusicPlayer",

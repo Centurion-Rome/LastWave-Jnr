@@ -2917,8 +2917,12 @@ class MusicPlayer @Inject constructor(
             logicalShuffleEnabled = isShuffle
             unshuffledQueueOrder = unshuffledKeysSnapshot
             if (playerDelegate.isInitialized()) {
-                player.stop()
-                player.clearMediaItems()
+                // A resume at a position would finish the fade on its first tick.
+                val fading = playWhenReady && startPositionMs <= 0L && fadeIntoNewQueue()
+                if (!fading) {
+                    player.stop()
+                    player.clearMediaItems()
+                }
                 player.shuffleModeEnabled = false
             }
             resetPlayhead(startPositionMs, selectedTrack.mediaIdKey())

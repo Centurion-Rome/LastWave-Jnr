@@ -209,6 +209,16 @@ player UI, or detail screens must leave these working.
   `outgoingPlayer != null` (it is the fading song). Falls back to a hard cut when
   paused, bit-perfect, podcast, mid-blend/hot-swap, or the target is still a
   `lastwave://` placeholder.
+- **Crossfade / AutoMix when starting a new song/queue while one plays:**
+  `startResolvedQueuePlayback` (used by `play`, `playQueue`, `playDiscoverQueue`,
+  `playPodcastQueue`) calls `fadeIntoNewQueue()` instead of `player.stop()` /
+  `clearMediaItems()`. The old song keeps playing on `outgoingPlayer` at full
+  level while the new one resolves on the promoted standby (`promoteStandby`,
+  shared with `handOffCrossfade`), then fades over the same user-switch length
+  (`userSwitchFadeMs`). Keep: the standby's `playWhenReady = true` during the
+  resolve, and `updateCrossfade` cancelling the fade when `_state.error` is set
+  (a failed resolve must not leave the old song playing). Hard cut when not
+  playing, `playWhenReady = false`, or resuming at a start position > 0.
 - **Verify:** `./gradlew :app:testDebugUnitTest --tests "com.lastwave.app.playback.*"`
   plus `--tests "com.lastwave.app.data.download.*"`; resolver key/URI rules
   deserve a JVM unit test if touched. Manual gate: download a track → airplane

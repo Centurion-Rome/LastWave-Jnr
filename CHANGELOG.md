@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.4.1] - 2026-12-02
+
+### Added
+- Crossfade and AutoMix also fade when a new song, album or playlist is started
+  while another song is playing. The old song keeps playing until the new one is
+  resolved, then fades over the same duration as a skip.
+
 ## [5.4.0] - 2026-12-02
 
 ### Added
@@ -95,7 +102,7 @@
 * **Search, Imports & Downloads:** Fixed stale search results and playlist previews, incorrect recording selection from track menus, and imports using a different playlist from the reviewed preview. Custom download folders retain their access permissions.
 * **Account & UI Stability:** Fixed false Last.fm logouts, older-Android notification and startup crashes, stale cover art, and several pagination and floating-control issues. Lyrics sharing keeps the selected song consistent, and player volume, lyric offsets and sleep-timer interactions now behave correctly.
 
-## [Unreleased]
+## [5.4.1] - 2026-12-02
 
 ### Added & Improved
 - **Recommendation Provider Switch:** Settings → Spotify now offers a recommendation provider choice. Pick Spotify to seed Home shelves, Quick Picks, radio, Discover and mixes from your Spotify taste; the switch applies everywhere and invalidates the cached home feed. Spotify only supplies the seeds — tracks are matched back to playable YouTube Music, and any failure or empty answer silently keeps the YouTube Music graph, so playback never breaks.
