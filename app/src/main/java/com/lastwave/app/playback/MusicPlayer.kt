@@ -128,6 +128,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.isActive
@@ -207,6 +208,12 @@ class MusicPlayer @Inject constructor(
 
     val hapticsController: com.lastwave.app.playback.haptics.MusicHapticsController
         get() = musicHapticsController
+
+    val isEqualizerEnabled: Flow<Boolean>
+        get() = equalizerPreferences.settings.map { it.enabled }.distinctUntilChanged()
+
+    val isAutoEqEnabled: StateFlow<Boolean>
+        get() = autoEqController.enabled
 
     internal val appContext = context.applicationContext
     private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -2697,6 +2704,17 @@ class MusicPlayer @Inject constructor(
         }
 
         applicationScope.launch {
+            com.lastwave.app.playback.usb.InternalDirectPrefs.qualcommDirectFlow(appContext).collect { enabled ->
+                internalDirectOutput.setExperimentalQualcommDirect(enabled)
+                audioSinks.forEach { sink -> runCatching { sink.retryInternalDirect() } }
+                onMain {
+                    applyDacRoutingFor(currentSourceRateHz())
+                    updateSignalPath()
+                }
+            }
+        }
+
+        applicationScope.launch {
             com.lastwave.app.playback.usb.InternalDirectPrefs.usbVolumeModeFlow(appContext).collect { mode ->
                 exclusiveUsbOutput.setForceSoftwareVolume(mode == com.lastwave.app.playback.usb.UsbVolumeMode.SOFTWARE)
                 exclusiveUsbOutput.setFixedBitPerfectVolume(mode == com.lastwave.app.playback.usb.UsbVolumeMode.FIXED)
@@ -2705,11 +2723,18 @@ class MusicPlayer @Inject constructor(
         }
 
         applicationScope.launch {
-            // Route changes (jack, Bluetooth, USB): re-decide which path is wanted.
+            // Route changes (jack, Bluetooth, USB) and any device plugged or
+            // unplugged: re-decide which path is wanted.
             var lastRoute: InternalRoute? = null
-            internalDirectOutput.availability.collect { availability ->
-                if (availability.route == lastRoute) return@collect
+            var lastDeviceChange = -1
+            kotlinx.coroutines.flow.combine(
+                internalDirectOutput.availability,
+                internalDirectOutput.deviceChanges,
+                ::Pair,
+            ).collect { (availability, deviceChange) ->
+                if (availability.route == lastRoute && deviceChange == lastDeviceChange) return@collect
                 lastRoute = availability.route
+                lastDeviceChange = deviceChange
                 audioSinks.forEach { sink -> runCatching { sink.retryInternalDirect() } }
                 onMain {
                     applyDacRoutingFor(currentSourceRateHz())
@@ -7323,7 +7348,7 @@ class MusicPlayer @Inject constructor(
                 if (failure is CancellationException || !isDeadVideoIdFailure(failure) || track.title.isBlank()) {
                     throw failure
                 }
-                return resolveRematchedYoutubeStream(track, directId, claimPlayback, requestedQuality)
+                return resolveRematchedYoutubeStream(track, directId, claimPlayback, requestedQuality, deadFailure = failure)
             }
             return acceptResolvedIdentity(track, identity, entry, claimPlayback = claimPlayback)
         }
@@ -7388,6 +7413,7 @@ class MusicPlayer @Inject constructor(
         deadVideoId: String,
         claimPlayback: Boolean,
         requestedQuality: Int,
+        deadFailure: Throwable,
     ): ResolvedStream {
         val deadIdentity = TrackIdentity(
             trackId = track.internalTrackId?.takeIf { it.isNotBlank() } ?: deadVideoId,
@@ -7399,7 +7425,8 @@ class MusicPlayer @Inject constructor(
             if (failure is CancellationException) throw failure
             null
         }?.takeUnless { it == deadVideoId }
-            ?: throw java.io.IOException("Unable to resolve a playable audio stream for $deadVideoId")
+            // Keep the original message: it may name the cause (age restriction).
+            ?: throw java.io.IOException(deadFailure.message ?: "Unable to resolve a playable audio stream for $deadVideoId", deadFailure)
         val identity = TrackIdentity(matchId, matchId)
         if (claimPlayback) streamResolver.playback.replaceClaim(deadIdentity, identity)
         val entry = try {

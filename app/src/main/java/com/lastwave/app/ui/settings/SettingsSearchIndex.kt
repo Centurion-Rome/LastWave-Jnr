@@ -6,6 +6,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Bolt
@@ -103,6 +104,19 @@ object SettingsSearchIndex {
 
     val allEntries: List<SettingsEntry> by lazy {
         buildList {
+            add(
+                SettingsEntry(
+                    id = "services.connectors",
+                    title = "Connectors",
+                    subtitle = "YouTube Music, Spotify & Scrobblers",
+                    keywords = listOf("connectors", "accounts", "services", "youtube", "spotify", "scrobblers", "lastfm", "listenbrainz", "librefm"),
+                    icon = Icons.Rounded.CloudSync,
+                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
+                    parentTab = SettingsTab.CONNECTORS,
+                    section = "Services & Add-ons",
+                )
+            )
             // ==========================================
             // TAB: AUDIO & PLAYBACK
             // ==========================================
@@ -186,7 +200,7 @@ object SettingsSearchIndex {
                     iconContainer = { MaterialTheme.colorScheme.primaryContainer },
                     iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
                     parentTab = SettingsTab.AUDIO,
-                    section = "Audio & Playback",
+                    section = "Output & Loudness",
                     type = EntryType.TOGGLE,
                 )
             )
@@ -362,6 +376,23 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
+                    id = "audio.qualcomm_direct",
+                    title = "Direct Qualcomm (experimental)",
+                    subtitle = "Open direct_pcm_out via private Android AudioTrack C++ API (flag DIRECT, Android 10+)",
+                    keywords = listOf(
+                        "qualcomm", "direct", "direct_pcm_out", "experimental", "expérimental",
+                        "audiotrack", "uapp", "hires", "24-bit", "bypass",
+                    ),
+                    icon = Icons.Rounded.SpeakerPhone,
+                    iconContainer = { MaterialTheme.colorScheme.tertiaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onTertiaryContainer },
+                    parentTab = SettingsTab.AUDIO,
+                    section = "Output & Loudness",
+                    type = EntryType.TOGGLE,
+                )
+            )
+            add(
+                SettingsEntry(
                     id = "audio.force_software_volume",
                     title = "Software volume (USB DAC)",
                     subtitle = "Scale volume in the app instead of the DAC's hardware volume",
@@ -388,40 +419,6 @@ object SettingsSearchIndex {
                     icon = Icons.Rounded.VolumeUp,
                     iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
                     iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
-                    parentTab = SettingsTab.AUDIO,
-                    section = "Output & Loudness",
-                    type = EntryType.ACTION,
-                )
-            )
-            add(
-                SettingsEntry(
-                    id = "audio.autoeq",
-                    title = "AutoEQ",
-                    subtitle = "Headphone correction from the AutoEQ database, parametric EQ, per-device profiles",
-                    keywords = listOf(
-                        "autoeq", "auto eq", "headphone", "casque", "iem", "harman", "parametric",
-                        "peq", "correction", "oratory1990", "crinacle", "target",
-                    ),
-                    icon = Icons.Rounded.GraphicEq,
-                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
-                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
-                    parentTab = SettingsTab.AUDIO,
-                    section = "Output & Loudness",
-                    type = EntryType.ACTION,
-                )
-            )
-            add(
-                SettingsEntry(
-                    id = "audio.equalizer",
-                    title = "Equalizer",
-                    subtitle = "Shape sound across 15 frequency bands with custom curves and presets",
-                    keywords = listOf(
-                        "equalizer", "eq", "15-band", "presets", "bass", "treble", "midrange",
-                        "bass boost", "sound profile", "frequencies", "audio shape"
-                    ),
-                    icon = Icons.Rounded.GraphicEq,
-                    iconContainer = { MaterialTheme.colorScheme.tertiaryContainer },
-                    iconTint = { MaterialTheme.colorScheme.onTertiaryContainer },
                     parentTab = SettingsTab.AUDIO,
                     section = "Output & Loudness",
                     type = EntryType.ACTION,
@@ -544,7 +541,7 @@ object SettingsSearchIndex {
                     iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
                     iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
                     parentTab = SettingsTab.APPEARANCE,
-                    section = "Appearance",
+                    section = "Navigation & menus",
                     type = EntryType.TOGGLE,
                 )
             )
@@ -1248,6 +1245,22 @@ object SettingsSearchIndex {
             // ==========================================
             // TAB: SCROBBLERS
             // ==========================================
+            add(
+                SettingsEntry(
+                    id = "scrobblers.stats_provider",
+                    title = "Statistics provider",
+                    subtitle = "Choose whether Statistics shows Local, Last.fm, ListenBrainz or Libre.fm",
+                    keywords = listOf(
+                        "statistics", "stats", "provider", "source", "local", "lastfm", "listenbrainz", "librefm"
+                    ),
+                    icon = Icons.Rounded.BarChart,
+                    iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
+                    parentTab = SettingsTab.SCROBBLERS,
+                    section = "Statistics",
+                    type = EntryType.ACTION,
+                )
+            )
             for ((id, name, description, terms) in listOf(
                 listOf("listenbrainz.connect", "ListenBrainz", "Connect with your user token; optional compatible server", "listenbrainz token maloja koito self-hosted"),
                 listOf("librefm.connect", "Libre.fm", "Connect with your username and password; optional GNU FM server", "librefm libre.fm gnu fm password self-hosted"),
@@ -1310,12 +1323,12 @@ object SettingsSearchIndex {
                         "discord", "rich presence", "discord rpc", "now playing discord",
                         "discord status", "listening to", "presence", "show what im playing"
                     ),
-                    icon = Icons.Rounded.Public,
+                    icon = SettingsServiceGlyphs.Discord,
                     iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
                     iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
-                    parentTab = SettingsTab.ROOT,
+                    parentTab = SettingsTab.DISCORD,
                     section = "Services & Add-ons",
-                    type = EntryType.TOGGLE,
+                    type = EntryType.ACTION,
                 )
             )
 

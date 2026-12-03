@@ -4,6 +4,9 @@ import android.os.Bundle
 import android.provider.MediaStore
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 class AutoBrowseContractTest {
     @Test fun pageClampsSizeAndNeverThrowsForBadPage() {
@@ -30,6 +33,8 @@ class AutoBrowseContractTest {
     }
 }
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], manifest = Config.NONE)
 class AutoVoiceRequestTest {
     @Test fun structuredArtistRequestUsesArtistFocus() {
         val extras = Bundle().apply {

@@ -180,9 +180,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderColors
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -376,6 +379,29 @@ internal fun IconBadge(painter: Painter, container: Color, tint: Color, modifier
 }
 
 @Composable
+internal fun lastWaveSwitchColors(): SwitchColors = SwitchDefaults.colors(
+    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+    checkedTrackColor = MaterialTheme.colorScheme.primary,
+    checkedBorderColor = MaterialTheme.colorScheme.primary,
+    uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    uncheckedBorderColor = MaterialTheme.colorScheme.outline,
+    disabledCheckedThumbColor = MaterialTheme.colorScheme.surface,
+    disabledCheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+    disabledUncheckedThumbColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+    disabledUncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+)
+
+@Composable
+internal fun lastWaveSliderColors(): SliderColors = SliderDefaults.colors(
+    thumbColor = MaterialTheme.colorScheme.primary,
+    activeTrackColor = MaterialTheme.colorScheme.primary,
+    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f),
+    inactiveTickColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+)
+
+@Composable
 internal fun SettingsToggleCard(
     painter: Painter,
     iconContainer: Color,
@@ -430,11 +456,10 @@ internal fun SettingsToggleCard(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
+            IconBadge(
                 painter = painter,
-                contentDescription = null,
-                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                modifier = Modifier.size(24.dp),
+                container = if (enabled) iconContainer else iconContainer.copy(alpha = 0.5f),
+                tint = if (enabled) iconTint else iconTint.copy(alpha = 0.45f),
             )
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
@@ -459,6 +484,7 @@ internal fun SettingsToggleCard(
                 checked = checked,
                 enabled = enabled,
                 onCheckedChange = if (enabled) onCheckedChange else null,
+                colors = lastWaveSwitchColors(),
                 thumbContent = {
                     Icon(
                         imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
@@ -526,11 +552,10 @@ internal fun SettingsToggleCard(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                modifier = Modifier.size(24.dp),
+            IconBadge(
+                icon = icon,
+                container = if (enabled) iconContainer else iconContainer.copy(alpha = 0.5f),
+                tint = if (enabled) iconTint else iconTint.copy(alpha = 0.45f),
             )
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
@@ -555,6 +580,7 @@ internal fun SettingsToggleCard(
                 checked = checked,
                 enabled = enabled,
                 onCheckedChange = if (enabled) onCheckedChange else null,
+                colors = lastWaveSwitchColors(),
                 thumbContent = {
                     Icon(
                         imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
@@ -621,11 +647,10 @@ internal fun SettingsActionCard(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp),
+            IconBadge(
+                icon = icon,
+                container = if (danger) MaterialTheme.colorScheme.errorContainer else iconContainer,
+                tint = if (danger) MaterialTheme.colorScheme.onErrorContainer else iconTint,
             )
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {

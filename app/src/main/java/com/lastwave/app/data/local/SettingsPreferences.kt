@@ -67,16 +67,20 @@ enum class LyricsProvider(val id: String, val title: String, val subtitle: Strin
     LYRICS_PLUS("lyrics_plus", "LyricsPlus", "Syllable-synced on community mirrors first"),
     UNISON("unison", "Unison", "Community-submitted synced lyrics first"),
     YOUTUBE_CAPTIONS("youtube_captions", "YouTube Captions", "Timed captions from the playing video first"),
-    YOUTUBE_MUSIC("youtube_music", "YouTube Music", "Plain lyrics from the video's Lyrics tab first"),
+    YOUTUBE_MUSIC("youtube_music", "YouTube Music", "Time-synced & plain lyrics from the video's Lyrics tab first"),
     MEGALOBIZ("megalobiz", "Megalobiz", "Community line-synced LRC first"),
     SPOTIFY("spotify", "Spotify", "Spotify Color Lyrics time-synced lyrics first"),
-    GENIUS("genius", "Genius", "Plain-text web catalogue, tried last");
+    GENIUS("genius", "Genius", "Plain-text web catalogue, tried last"),
+    YOULYPLUS("youlyplus", "YouLyPlus", "Word-synced lyrics with line and plain fallbacks"),
+    NETEASE("netease", "NetEase", "Word-synced lyrics with line-synced fallback"),
+    PAXSENIX("paxsenix", "Paxsenix", "Word-synced lyrics with line and plain fallbacks");
 
     val isWordProvider: Boolean get() =
         this == LASTWAVE || this == LRC_RED || this == APPLE_MUSIC || this == BETTER_LYRICS || this == KUGOU ||
             this == BINI_LYRICS || this == SPOTIFY ||
             this == BETTER_LYRICS_PORTATO || this == LYRICS_PLUS || this == UNISON ||
-            this == YOUTUBE_CAPTIONS || this == YOUTUBE_MUSIC || this == MEGALOBIZ || this == GENIUS
+            this == YOUTUBE_CAPTIONS || this == YOUTUBE_MUSIC || this == MEGALOBIZ || this == GENIUS ||
+            this == YOULYPLUS || this == NETEASE || this == PAXSENIX
 
     companion object {
         fun fromId(id: String?): LyricsProvider =
@@ -244,6 +248,8 @@ data class MiscSettings(
     val lyricsProvider: LyricsProvider = LyricsProvider.AUTO,
     /** Which service seeds recommendations (Settings -> Spotify). */
     val recommendationSource: RecommendationSource = RecommendationSource.YOUTUBE_MUSIC,
+    /** Explicit provider selected for the Statistics tab (null = automatic connected account). */
+    val statsProvider: String? = null,
     /** Whether Spotify account playlists & Liked Songs are shown in the Playlists library. */
     val spotifyPlaylistsSyncEnabled: Boolean = false,
     val lyricsOffsetMs: Long = 0L,
@@ -524,6 +530,7 @@ class SettingsPreferences @Inject constructor(
         val WORD_BY_WORD_LYRICS = booleanPreferencesKey("lw_word_by_word_lyrics")
         val LYRICS_PROVIDER = stringPreferencesKey("lw_lyrics_provider")
         val RECOMMENDATION_SOURCE = stringPreferencesKey("lw_recommendation_source")
+        val STATS_PROVIDER = stringPreferencesKey("lw_stats_provider")
         val SPOTIFY_PLAYLISTS_SYNC_ENABLED = booleanPreferencesKey("lw_spotify_playlists_sync_enabled")
         val LYRICS_OFFSET_MS = longPreferencesKey("lw_lyrics_offset_ms")
         val LYRICS_FONT_SCALE = floatPreferencesKey("lw_lyrics_font_scale")
@@ -655,6 +662,7 @@ class SettingsPreferences @Inject constructor(
                 wordByWordLyrics = p.readSafely(Keys.WORD_BY_WORD_LYRICS) ?: true,
                 lyricsProvider = LyricsProvider.fromId(p.readSafely(Keys.LYRICS_PROVIDER)),
                 recommendationSource = RecommendationSource.fromId(p.readSafely(Keys.RECOMMENDATION_SOURCE)),
+                statsProvider = p.readSafely(Keys.STATS_PROVIDER)?.takeIf { it.isNotBlank() },
                 spotifyPlaylistsSyncEnabled = p.readSafely(Keys.SPOTIFY_PLAYLISTS_SYNC_ENABLED) ?: false,
                 lyricsOffsetMs = (p.readSafely(Keys.LYRICS_OFFSET_MS) ?: 0L).coerceIn(-10000L, 10000L),
                 lyricsFontScale = (p.readSafely(Keys.LYRICS_FONT_SCALE) ?: 1.0f).coerceIn(0.7f, 1.5f),
@@ -1067,6 +1075,13 @@ class SettingsPreferences @Inject constructor(
 
     suspend fun setRecommendationSource(source: RecommendationSource) {
         dataStore.edit { it[Keys.RECOMMENDATION_SOURCE] = source.id }
+    }
+
+    suspend fun setStatsProvider(provider: String?) {
+        dataStore.edit { prefs ->
+            if (provider.isNullOrBlank()) prefs.remove(Keys.STATS_PROVIDER)
+            else prefs[Keys.STATS_PROVIDER] = provider
+        }
     }
 
     suspend fun setSpotifyPlaylistsSyncEnabled(enabled: Boolean) {

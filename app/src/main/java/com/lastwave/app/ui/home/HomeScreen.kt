@@ -193,8 +193,7 @@ fun HomeScreen(
                 actions = {
                     HeaderActionIcon(Icons.Rounded.Search, "Search", onOpenSearch)
                     IconButton(onClick = onOpenSettings) {
-                        val displayAvatar = uiState.stats?.avatarUrl ?: avatarUrl
-                        ProfileAvatar(avatarUrl = displayAvatar, modifier = Modifier.size(38.dp))
+                        ProfileAvatar(avatarUrl = avatarUrl, modifier = Modifier.size(38.dp))
                     }
                 },
             )
@@ -202,8 +201,11 @@ fun HomeScreen(
     ) { scaffoldPadding ->
         if (uiState.isLoading) {
             Column(Modifier.fillMaxSize().padding(scaffoldPadding).safeHorizontalContentPadding()) {
-                StatsSourceSelector(uiState.statsSources, uiState.statsSource, viewModel::selectStatsSource,
-                    modifier = Modifier.padding(horizontal = 16.dp))
+                HeaderRow(
+                    displayUsername = uiState.username.ifBlank { "On this device" },
+                    isViewingFriend = false, onClick = onOpenFriends, viewModel = viewModel,
+                    friendsEnabled = uiState.statsSource == HomeStatsSource.LAST_FM,
+                )
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     com.lastwave.app.ui.common.ExpressiveLoadingIndicator(message = "Loading your listening history")
                 }
@@ -226,13 +228,11 @@ fun HomeScreen(
                     .safeHorizontalContentPadding()
                     .nestedScroll(statsScrollConnection),
             ) {
-            StatsSourceSelector(uiState.statsSources, uiState.statsSource, viewModel::selectStatsSource,
-                modifier = Modifier.padding(horizontal = 16.dp))
             HeaderRow(
                 displayUsername = when {
                     uiState.isViewingFriend -> uiState.viewingUsername
                     uiState.username.isNotBlank() -> uiState.username
-                    uiState.isLocalStatsMode -> "Guest"
+                    uiState.isLocalStatsMode -> "On this device"
                     else -> uiState.username
                 },
                 isViewingFriend = uiState.isViewingFriend,

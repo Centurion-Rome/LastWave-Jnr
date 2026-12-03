@@ -1,5 +1,24 @@
 # Changelog
 
+## [5.4.2] - 2026-12-03
+
+### Added
+- Merge upstream `Clash-Projects/LastWave-Native` through `5f9076a5`.
+- Lyrics: three new providers (YouLyPlus, NetEase, Paxsenix), selectable in
+  settings, and a soft letter-by-letter wave for timed lyrics (#844, #848, #849).
+- Stats and discovery: faster listening stats, better ListenBrainz genres,
+  cover art, discovery chips and local live stats.
+
+### Changed
+- Music services are grouped under a new Connectors page (#842).
+
+### Fixed
+- Lyrics pick the matching Android Music player client (#841).
+- "Open with" only accepts audio files (#840).
+- Wear: authenticated watch requests are accepted (#843).
+- YouTube account avatar shows again; screen opening motion restored; wide feed
+  thumbnails keep their shape; Halo and Flow font/glow match (#842).
+
 ## [5.4.1] - 2026-12-02
 
 ### Added

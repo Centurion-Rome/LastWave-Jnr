@@ -110,12 +110,6 @@ internal const val ACTION_LYRICS = "com.lastwave.app.playback.LYRICS"
 internal const val KEY_CAR_LYRICS = "car_lyrics"
 internal const val CAR_TICK_MS = 500L
 
-internal val TOPIC_SUFFIX_REGEX = Regex("""(?i)\s*-\s*topic$""")
-internal val VEVO_SUFFIX_REGEX = Regex("""(?i)\s*vevo$""")
-internal val TITLE_SUFFIX_REGEX = Regex(
-    """(?i)\s*[\(\[](official\s*(music\s*)?video|official\s*audio|visualizer|audio|lyric\s*video|lyrics|hd|4k|remastered|hq)[\)\]]""",
-)
-
 internal data class CleanTrackMetadata(val title: String, val artist: String)
 
 internal fun sameServiceState(previous: MusicPlayerState, current: MusicPlayerState): Boolean =
@@ -255,6 +249,11 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
 
     override fun onCreate() {
         super.onCreate()
+        // Android Auto can start this service with no activity (process killed in the
+        // background): restore the last queue here too, or Play has nothing to resume
+        // and the car shows no track until the app is opened.
+        runCatching { musicPlayer.restoreSessionIfNeeded() }
+            .onFailure { android.util.Log.w("MusicPlaybackService", "Session restore failed", it) }
         WaveWidgetUpdater.setPlaybackServiceActive(true)
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         playbackWakeLock = powerManager?.newWakeLock(

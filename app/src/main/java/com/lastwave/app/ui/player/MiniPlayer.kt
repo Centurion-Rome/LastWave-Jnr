@@ -483,10 +483,10 @@ internal fun MiniPlayer(
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 10.dp)
-                            .collapseVerticalPadding(10.dp, 2.5.dp, compactProgress),
+                            .collapseVerticalPadding(8.dp, 2.5.dp, compactProgress),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.collapseSquare(60.dp, 40.dp, compactProgress)) {
+                        Box(Modifier.collapseSquare(56.dp, 40.dp, compactProgress)) {
                             Surface(
                                 // Capsule bar: a circle with the same 10dp gap on every side is
                                 // concentric with the bar's end cap.
@@ -530,7 +530,7 @@ internal fun MiniPlayer(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(48.dp).collapseScale(0.85f, compactProgress),
+                            modifier = Modifier.size(46.dp).collapseScale(0.85f, compactProgress),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (state.isBuffering) {
@@ -556,7 +556,7 @@ internal fun MiniPlayer(
                             ),
                             modifier = Modifier
                                 .padding(start = 8.dp)
-                                .size(44.dp)
+                                .size(46.dp)
                                 .collapseScale(0.85f, compactProgress),
                         ) {
                             Icon(
@@ -599,7 +599,8 @@ internal fun MiniPlayer(
                         .padding(start = 10.dp, end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Concentric Left Geometry: 54.dp artwork nesting inside the 72.dp capsule curve
+                    // Keep the classic non-glass pill compact; the larger 80dp
+                    // variant made the restored Material You tray feel oversized.
                     Box(
                         modifier = Modifier
                             .collapseSquare(54.dp, 40.dp, compactProgress)
@@ -659,7 +660,7 @@ internal fun MiniPlayer(
                                     strokeWidth = 2.dp,
                                 )
                             } else {
-                                AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(22.dp))
+                                AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(24.dp))
                             }
                         }
                     }
