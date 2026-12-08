@@ -428,13 +428,15 @@ internal fun StatsProviderDialog(
     onSelect: (com.lastwave.app.ui.home.HomeStatsSource) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val textContext = LocalContext.current
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Statistics provider") },
+        title = { Text(textContext.getString(R.string.set_stats_provider)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Choose which source powers the Statistics tab.",
+                    textContext.getString(R.string.set_stats_source_sub),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -448,17 +450,17 @@ internal fun StatsProviderDialog(
                     Triple(
                         com.lastwave.app.ui.home.HomeStatsSource.LAST_FM,
                         lastFmConnected,
-                        if (lastFmConnected) "Connected as $lastFmUsername" else "Connect Last.fm below to use",
+                        if (lastFmConnected) textContext.getString(R.string.set_scrobbler_connected, (lastFmUsername).toString()) else "Connect Last.fm below to use",
                     ),
                     Triple(
                         com.lastwave.app.ui.home.HomeStatsSource.LISTENBRAINZ,
                         listenBrainzConnected,
-                        if (listenBrainzConnected) "Connected as $listenBrainzUsername" else "Connect ListenBrainz below to use",
+                        if (listenBrainzConnected) textContext.getString(R.string.set_scrobbler_connected, (listenBrainzUsername).toString()) else "Connect ListenBrainz below to use",
                     ),
                     Triple(
                         com.lastwave.app.ui.home.HomeStatsSource.LIBREFM,
                         libreFmConnected,
-                        if (libreFmConnected) "Connected as $libreFmUsername" else "Connect Libre.fm below to use",
+                        if (libreFmConnected) textContext.getString(R.string.set_scrobbler_connected, (libreFmUsername).toString()) else "Connect Libre.fm below to use",
                     ),
                 )
                 options.forEach { (source, enabled, subtitle) ->
@@ -594,6 +596,7 @@ internal fun SeekbarStyleDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp)
             ) {
                 Text(
@@ -945,9 +948,11 @@ internal fun NowPlayingBackgroundDialog(
     onSelect: (com.lastwave.app.data.local.NowPlayingBackgroundStyle) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val textContext = LocalContext.current
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Now Playing Background") },
+        title = { Text(textContext.getString(R.string.set_bg_style)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 com.lastwave.app.data.local.NowPlayingBackgroundStyle.entries.forEach { style ->
@@ -974,9 +979,11 @@ internal fun NowPlayingMonetDialog(
     onSelectCustomHex: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val textContext = LocalContext.current
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Monet Dynamic Color") },
+        title = { Text(textContext.getString(R.string.set_monet_color)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -992,7 +999,7 @@ internal fun NowPlayingMonetDialog(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Monet Color Presets",
+                    textContext.getString(R.string.set_monet_color_presets),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
@@ -1034,5 +1041,35 @@ internal fun NowPlayingMonetDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_done)) }
         },
+    )
+}
+
+@Composable
+internal fun NowPlayingDesignDialog(
+    current: com.lastwave.app.data.local.NowPlayingDesign,
+    onSelect: (com.lastwave.app.data.local.NowPlayingDesign) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val textContext = LocalContext.current
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(textContext.getString(R.string.set_player_design)) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                com.lastwave.app.data.local.NowPlayingDesign.entries.forEach { design ->
+                    SettingsRadioOption(
+                        label = design.title,
+                        subtitle = design.subtitle,
+                        selected = current == design,
+                        onClick = { onSelect(design) },
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_done)) } },
     )
 }

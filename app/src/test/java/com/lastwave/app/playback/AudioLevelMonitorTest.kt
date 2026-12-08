@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [24])
+@Config(manifest = Config.NONE, sdk = [29])
 class AudioLevelMonitorTest {
     @Before fun setUp() = AudioLevelMonitor.reset()
     @After fun tearDown() = AudioLevelMonitor.reset()

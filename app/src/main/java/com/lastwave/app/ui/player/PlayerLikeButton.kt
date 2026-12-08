@@ -24,6 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -38,9 +41,7 @@ import com.lastwave.app.ui.theme.liquidGlassChrome
 import com.lastwave.app.ui.theme.liquidGlassContainerColor
 
 private val LikedColor = Color(0xFFE91E63) // Vibrant pink-red
-private val UnlikedColor = Color.White.copy(alpha = 0.85f)
 private val LikedBg = Color.White.copy(alpha = 0.92f)
-private val UnlikedBg = Color.White.copy(alpha = 0.14f)
 
 @Composable
 internal fun PlayerLikeButton(
@@ -49,6 +50,8 @@ internal fun PlayerLikeButton(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
+    val playerForeground = LocalPlayerForeground.current
+    val likeMotion = LocalPlayerLikeMotion.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -81,13 +84,13 @@ internal fun PlayerLikeButton(
     )
 
     val background by animateColorAsState(
-        targetValue = if (liked) LikedBg else UnlikedBg,
+        targetValue = if (liked) LikedBg else playerForeground.copy(alpha = 0.14f),
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "heartBackground",
     )
 
     val foreground by animateColorAsState(
-        targetValue = if (liked) LikedColor else UnlikedColor,
+        targetValue = if (liked) LikedColor else playerForeground.copy(alpha = 0.85f),
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "heartForeground",
     )
@@ -108,6 +111,11 @@ internal fun PlayerLikeButton(
         shadowElevation = 0.dp,
         modifier = modifier
             .size(size)
+            .onGloballyPositioned { coordinates ->
+                likeMotion?.button = coordinates.positionInRoot() +
+                    Offset(coordinates.size.width / 2f, coordinates.size.height / 2f)
+                likeMotion?.buttonWidth = coordinates.size.width.toFloat()
+            }
             .semantics {
                 selected = liked
                 contentDescription = if (liked) "Unlike song" else "Like song"
@@ -123,7 +131,7 @@ internal fun PlayerLikeButton(
                 Icon(
                     imageVector = Icons.Rounded.FavoriteBorder,
                     contentDescription = null,
-                    tint = UnlikedColor,
+                    tint = playerForeground.copy(alpha = 0.85f),
                     modifier = Modifier
                         .size(iconSize)
                         .graphicsLayer {

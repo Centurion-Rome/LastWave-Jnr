@@ -456,6 +456,7 @@ class PlayerViewModel @Inject constructor(
 
     private var currentTrackLyricsKey: String? = null
     private var lyricsJob: Job? = null
+    private var lyricsPrefetchJob: Job? = null
     private var spotLyricsOverride: Pair<com.lastwave.app.data.local.LyricsProvider?, Set<com.lastwave.app.data.local.LyricsProvider>> = Pair(null, emptySet())
 
     private val _canvasState = MutableStateFlow<com.lastwave.app.data.canvas.CanvasArtwork?>(null)
@@ -467,6 +468,7 @@ class PlayerViewModel @Inject constructor(
         /** Spinner only appears when loading actually takes time; cache
          *  hits resolve well inside this window with no flash. */
         const val LOADING_SPINNER_DELAY_MS = 250L
+        const val LYRICS_PREFETCH_COUNT = 5
         /** Next-track canvas warm-up waits this long after the current track's
          *  lookup resolves. Rapid skips cancel the job inside this window, so a
          *  prefetch never spends network/decoder time on a track the user has
@@ -491,10 +493,11 @@ class PlayerViewModel @Inject constructor(
                 player.chromeState.map { it.current }.distinctUntilChanged(),
                 settingsPreferences.settings.map { it.wordByWordLyrics }.distinctUntilChanged(),
             ) { track, wordByWord -> track to wordByWord }.collect { (track, wordByWord) ->
-                val key = track?.let { "${it.videoId ?: ""}|${it.artist}|${it.title}|$wordByWord" }
+                val songKey = track?.let(::lyricsTrackKey)
+                val key = songKey?.let { "$it|$wordByWord" }
                 if (key != currentTrackLyricsKey) {
                     // Only the last field (word-by-word) differs on a same-song refresh.
-                    val songChanged = key?.substringBeforeLast('|') != currentTrackLyricsKey?.substringBeforeLast('|')
+                    val songChanged = songKey != currentTrackLyricsKey?.substringBeforeLast('|')
                     currentTrackLyricsKey = key
                     spotLyricsOverride = Pair(null, emptySet())
                     probeLyricsJob?.cancel()
@@ -671,6 +674,7 @@ class PlayerViewModel @Inject constructor(
             return
         }
         lyricsJob?.cancel()
+        lyricsPrefetchJob?.cancel()
         lyricsJob = viewModelScope.launch {
             // Lyrics hit other external providers. Starting
             // them in the same moment as youtubei/player steals connections
@@ -688,9 +692,11 @@ class PlayerViewModel @Inject constructor(
                 _lyricsState.value = LyricsUiState.Loading
             }
             try {
-                val durationSeconds = if (player.state.value.durationMs > 0) {
-                    (player.state.value.durationMs / 1000).toInt()
-                } else null
+                // The track's own duration first: it is what upcoming songs are prefetched with, so the
+                // lyrics cache (keyed by duration) hits when one of them starts playing.
+                val durationSeconds = track.durationMs?.takeIf { it > 0 }?.let { (it / 1000).toInt() }
+                    ?: player.state.value.durationMs.takeIf { it > 0 }?.let { (it / 1000).toInt() }
+                val wordByWord = settingsPreferences.settings.first().wordByWordLyrics
 
                 val result = try {
                     val resolvedLocalUrl = com.lastwave.app.data.generate.LocalAudioFormats
@@ -701,10 +707,9 @@ class PlayerViewModel @Inject constructor(
                         title = track.title,
                         artist = track.artist,
                         album = track.album,
-                        durationSeconds = durationSeconds
-                            ?: track.durationMs?.takeIf { it > 0 }?.let { (it / 1000).toInt() },
+                        durationSeconds = durationSeconds,
                         forceRefresh = forceRefresh,
-                        wordByWord = settingsPreferences.settings.first().wordByWordLyrics,
+                        wordByWord = wordByWord,
                         videoId = track.videoId,
                         localLrcPath = resolvedLrc,
                         localAudioUrl = track.playbackUrl.takeIf { track.isLocalTrack() },
@@ -726,8 +731,40 @@ class PlayerViewModel @Inject constructor(
                 if (result is LyricsResult.Success || _lyricsState.value !is LyricsUiState.Success) {
                     publishLyrics(result, wanted = track)
                 }
+                if (!forceRefresh) prefetchUpcomingLyrics(wordByWord)
             } finally {
                 loadingIndicator.cancel()
+            }
+        }
+    }
+
+    /**
+     * Loads the next songs' lyrics one at a time after the current song's, so a skip or the next
+     * song shows them at once from the cache. Restarted (and the old run cancelled) on every track.
+     */
+    private fun prefetchUpcomingLyrics(wordByWord: Boolean) {
+        lyricsPrefetchJob?.cancel()
+        lyricsPrefetchJob = viewModelScope.launch {
+            val state = player.state.value
+            val upcoming = state.queue
+                .drop(state.currentIndex + 1)
+                .take(LYRICS_PREFETCH_COUNT)
+                .filter { it.mediaType != com.lastwave.app.playback.MediaType.PODCAST_EPISODE && !it.isLocalTrack() }
+            for (next in upcoming) {
+                try {
+                    lyricsRepository.getLyrics(
+                        title = next.title,
+                        artist = next.artist,
+                        album = next.album,
+                        durationSeconds = next.durationMs?.takeIf { it > 0 }?.let { (it / 1000).toInt() },
+                        wordByWord = wordByWord,
+                        videoId = next.videoId,
+                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // A miss here just means the song loads its lyrics normally when it plays.
+                }
             }
         }
     }
@@ -741,8 +778,12 @@ class PlayerViewModel @Inject constructor(
             val same = if (!wanted.videoId.isNullOrBlank() || !current?.videoId.isNullOrBlank()) {
                 !wanted.videoId.isNullOrBlank() && wanted.videoId == current?.videoId
             } else {
-                current != null && current.title.equals(wanted.title, ignoreCase = true) &&
-                    current.artist.equals(wanted.artist, ignoreCase = true)
+                val wantedLocal = com.lastwave.app.data.generate.LocalAudioFormats.importedPathOrNull(wanted.playbackUrl)
+                val currentLocal = com.lastwave.app.data.generate.LocalAudioFormats.importedPathOrNull(current?.playbackUrl)
+                current != null &&
+                    current.title.equals(wanted.title, ignoreCase = true) &&
+                    current.artist.equals(wanted.artist, ignoreCase = true) &&
+                    (wantedLocal == null || currentLocal == null || wantedLocal == currentLocal)
             }
             if (!same) return
         }
@@ -781,9 +822,10 @@ class PlayerViewModel @Inject constructor(
                 } else result.lines.filterNot {
                     com.lastwave.app.data.lyrics.LyricsSanitizer.shouldSuppress(it.text)
                 }
+                val resolvedTrack = wanted ?: player.state.value.current
                 if (result.isSynced && !result.isInstrumental) {
                     // The OriginOS music card shows the same lyrics as this screen.
-                    (wanted ?: player.state.value.current)?.let {
+                    resolvedTrack?.let {
                         com.lastwave.app.playback.OriginOsMusicCard.publishPlayerLyrics(it, lines)
                     }
                 }
@@ -794,6 +836,7 @@ class PlayerViewModel @Inject constructor(
                     plainLyrics = com.lastwave.app.data.lyrics.LyricsSanitizer.sanitizePlain(result.plainLyrics),
                     isInstrumental = result.isInstrumental,
                     source = result.source,
+                    trackKey = resolvedTrack?.let(::lyricsTrackKey),
                 )
             }
             is LyricsResult.Empty -> {
@@ -940,4 +983,10 @@ class PlayerViewModel @Inject constructor(
             }
         }
     }
+}
+
+internal fun lyricsTrackKey(track: PlayableTrack): String {
+    val base = "${track.videoId ?: ""}|${track.artist}|${track.title}"
+    val localPath = com.lastwave.app.data.generate.LocalAudioFormats.importedPathOrNull(track.playbackUrl)
+    return if (localPath != null) "$base|$localPath" else base
 }

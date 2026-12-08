@@ -194,7 +194,17 @@ internal fun LiveListenTimer(viewModel: HomeViewModel) {
     val listenElapsedSeconds = if (LocalAmbientAnimationsActive.current) {
         viewModel.listenElapsedSeconds.collectAsStateWithLifecycle().value
     } else 0
-    val totalSeconds = (uiState.stats?.timerBaseSeconds ?: 0) + listenElapsedSeconds.toLong()
+    val stats = uiState.stats
+    val estimatedFromScrobbles = (stats?.scrobbles ?: 0L) * 210L
+    val baseSeconds = when {
+        stats == null -> 0L
+        (stats.knownListeningSeconds ?: 0L) > 0L &&
+            (stats.scrobbles <= 0L || (stats.knownListeningSeconds ?: 0L) >= estimatedFromScrobbles / 2L) ->
+            stats.knownListeningSeconds!!
+        stats.scrobbles > 0L -> estimatedFromScrobbles
+        else -> stats.timerBaseSeconds
+    }
+    val totalSeconds = baseSeconds + listenElapsedSeconds.toLong()
     val isPlaying = uiState.nowPlaying != null
 
     Surface(
@@ -246,6 +256,9 @@ internal fun formatTimer(totalSeconds: Long): String {
 
 @Composable
 fun ProfileAvatar(avatarUrl: String?, modifier: Modifier = Modifier) {
+    val profileImageViewModel: ProfileImageViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val customImage by profileImageViewModel.image.collectAsStateWithLifecycle()
+    val image = customImage ?: avatarUrl
     Box(
         modifier = modifier
             .border(1.dp, MaterialTheme.colorScheme.primary, CircleShape)
@@ -257,9 +270,9 @@ fun ProfileAvatar(avatarUrl: String?, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.primaryContainer,
             modifier = Modifier.fillMaxSize(),
         ) {
-            if (!avatarUrl.isNullOrBlank()) {
+            if (!image.isNullOrBlank()) {
                 SubcomposeAsyncImage(
-                    model = avatarUrl,
+                    model = image,
                     contentDescription = null,
                     modifier = Modifier
                         .fillMaxSize()

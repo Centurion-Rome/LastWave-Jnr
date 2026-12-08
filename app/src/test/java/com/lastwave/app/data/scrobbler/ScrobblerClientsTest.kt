@@ -9,6 +9,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.Runs
 import io.mockk.verify
+import java.io.IOException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -23,9 +24,13 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -89,6 +94,25 @@ class ScrobblerClientsTest {
         }
     }
 
+    @Test(timeout = 5_000) fun listenBrainzBodyReadFailureReturnsRetryableNetworkFailure() = runBlocking {
+        val body = object : ResponseBody() {
+            private val input = object : ForwardingSource(Buffer()) {
+                override fun read(sink: Buffer, byteCount: Long): Long = throw IOException("Connection reset")
+            }.buffer()
+            override fun contentType(): okhttp3.MediaType? = null
+            override fun contentLength(): Long = -1L
+            override fun source() = input
+        }
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(body).build()
+        }.build()
+        val client = ListenBrainzClient(http, prefs)
+        val response = client.call(Request.Builder().url("https://api.listenbrainz.org/1/submit-listens")
+            .post("{}".toRequestBody()).build())
+        assertThat(response).isNull()
+    }
+
     @Test fun libreFmUsesMobileAuthHashAndStoresOnlySession() = runBlocking {
         var request: Request? = null
         val client = LibreFmClient(http(200, """{"session":{"name":"Mixed","key":"session"}}""") { request = it }, prefs)
@@ -136,7 +160,7 @@ class ScrobblerClientsTest {
         coVerify(exactly = 0) { prefs.save(any(), any()) }
     }
 
-    @Test fun artistTagsBatchParsesListenBrainzJsonArrayResponseAndGenreArtists() = runBlocking {
+    @Test fun artistTagsBatchParsesListenBrainzJsonArrayResponseAndGenreArtists() = runBlocking<Unit> {
         val requests = mutableListOf<Request>()
         val client = ListenBrainzClient(
             http(
@@ -151,5 +175,46 @@ class ScrobblerClientsTest {
         )
         assertThat(tagsByArtist["daft punk"]).containsExactly("electronic", "french house").inOrder()
         assertThat(requests.single().url.encodedPath).isEqualTo("/1/metadata/artist/")
+    }
+
+    @Test fun artistTagsBatchUsesTrackHintsWithoutMusicBrainzAndParsesCfRecommendations() = runBlocking<Unit> {
+        val requests = mutableListOf<Request>()
+        val client = ListenBrainzClient(
+            mockk<OkHttpClient>(relaxed = true).apply {
+                every { newCall(any()) } answers {
+                    val req = firstArg<Request>()
+                    requests += req
+                    val bodyJson = when {
+                        req.url.encodedPath.endsWith("/1/metadata/lookup/") ->
+                            """{"recording_name":"One More Time","artist_name":"Daft Punk","tag":{"artist":[{"tag":"house","count":50}]}}"""
+                        req.url.encodedPath.endsWith("/1/cf/recommendation/user/listener/recording") ->
+                            """{"payload":{"mbids":[{"recording_mbid":"rec-1","score":1.0}]}}"""
+                        req.url.encodedPath.endsWith("/1/metadata/recording/") ->
+                            """{"rec-1":{"recording":{"name":"Digital Love"},"artist":{"artists":[{"name":"Daft Punk"}]}}}"""
+                        else -> "{}"
+                    }
+                    val resp = Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(bodyJson.toResponseBody())
+                        .build()
+                    mockk<Call>(relaxed = true) {
+                        every { enqueue(any()) } answers {
+                            firstArg<okhttp3.Callback>().onResponse(this@mockk, resp)
+                        }
+                    }
+                }
+            },
+            prefs,
+        )
+        val account = ScrobblerAccount("token", "listener")
+        val hinted = client.artistTagsBatch(listOf("Daft Punk" to null), account, mapOf("daft punk" to "One More Time"))
+        assertThat(hinted["daft punk"]).containsExactly("house")
+        assertThat(requests.none { it.url.host.contains("musicbrainz.org") }).isTrue()
+
+        val recs = client.userRecommendations(account, 10)
+        assertThat(recs).containsExactly("Digital Love" to "Daft Punk")
     }
 }

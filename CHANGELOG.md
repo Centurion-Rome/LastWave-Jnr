@@ -1,5 +1,29 @@
 # Changelog
 
+## [5.4.3] - 2026-12-08
+
+### Added
+- Merge upstream `Clash-Projects/LastWave-Native` through `f04e754e`.
+- Playback: auto-Premium 256 kbps YouTube streams with normal fallback (#918),
+  one-tap downgrade to YouTube from the signal path dialog, faster addon
+  streams, and JioSaavn as a native source (#908).
+- Persistent shuffle toggle (#782); selectable Material 3 mini player
+  timelines (#925); song sharing and copy link (#896).
+- Synced mini lyrics on Now Playing (#870), Wave lyrics by default with the
+  old style kept, and lyrics from the LastWave Originals API.
+- Last.fm to ListenBrainz scrobble transfer (#894, #901); accent color studio
+  (#885); standalone Wear OS playback (#881); addon Test button and Order mode
+  (#855, #856); Discord show-when-paused (#857).
+
+### Changed
+- Upstream removed the NewPipe Extractor dependency; InnerTube clients now
+  follow Metrolist's order (#897).
+
+### Fixed
+- USB DAC is handed back to Android while paused (#929).
+- Audio focus handling; manual pauses fade out (#930).
+- Jnr: crossfade on manual skips and the analog VU meter kept through the merge.
+
 ## [5.4.2] - 2026-12-03
 
 ### Added

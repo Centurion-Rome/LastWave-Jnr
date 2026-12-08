@@ -3,6 +3,7 @@ package com.lastwave.app.ui.feed
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lastwave.app.R
 import com.lastwave.app.data.feed.FeedMix
 import com.lastwave.app.data.feed.FeedArtist
 import com.lastwave.app.data.feed.FeedData
@@ -33,7 +34,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -107,11 +111,32 @@ class FeedViewModel @Inject constructor(
     private val previewQueueRepository: com.lastwave.app.data.queue.PreviewQueueRepository? = null,
 ) : ViewModel() {
 
-    val previewQueues: StateFlow<List<com.lastwave.app.data.queue.PreviewQueue>> =
-        previewQueueRepository?.previewQueues ?: MutableStateFlow(emptyList())
+    val previewQueues: StateFlow<List<com.lastwave.app.data.queue.PreviewQueue>> = combine(
+        previewQueueRepository?.previewQueues ?: MutableStateFlow(emptyList()),
+        musicPlayer.state.map { state ->
+            state.queue.takeIf { it.isNotEmpty() }?.let { tracks ->
+                com.lastwave.app.data.queue.PreviewQueue(
+                    id = com.lastwave.app.data.queue.NOW_PLAYING_QUEUE_ID,
+                    title = "Now Playing",
+                    timestamp = 0L,
+                    tracks = tracks,
+                    artworkUrl = state.current?.artworkUrl,
+                    currentIndex = state.currentIndex.coerceIn(tracks.indices),
+                )
+            }
+        }.distinctUntilChanged(),
+    ) { saved, active ->
+        if (active == null) saved else listOf(active) + saved.filterNot {
+            com.lastwave.app.data.queue.samePreviewTracks(it.tracks, active.tracks)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun playPreviewQueue(queue: com.lastwave.app.data.queue.PreviewQueue) {
-        musicPlayer.playQueue(queue.tracks, 0, sourceLabel = queue.title)
+        if (queue.id == com.lastwave.app.data.queue.NOW_PLAYING_QUEUE_ID) {
+            if (!musicPlayer.state.value.isPlaying) musicPlayer.togglePlayPause()
+        } else if (queue.tracks.isNotEmpty()) {
+            musicPlayer.resumeQueue(queue.tracks, queue.currentIndex.coerceIn(queue.tracks.indices), sourceLabel = queue.title)
+        }
     }
 
     private val recommendationExclusionKeys = discoverRepository.observeRecommendationExclusions()
@@ -181,7 +206,6 @@ class FeedViewModel @Inject constructor(
     private var chipJob: Job? = null
     private var loadMoreJob: Job? = null
     private var musicSession: MusicRecommendationSession? = null
-    private val recentlyShownMusicKeys = linkedSetOf<String>()
     private var requestGeneration: Long = 0L
     private var lastLoadedMillis: Long = 0L
 
@@ -239,7 +263,7 @@ class FeedViewModel @Inject constructor(
                 val tracks = if (forceRotate) {
                     discoverRepository.nextBatch(8)
                 } else if (cached.isNotEmpty()) {
-                    cached.take(8)
+                    cached.takeLast(8)
                 } else {
                     discoverRepository.nextBatch(8)
                 }
@@ -418,7 +442,12 @@ class FeedViewModel @Inject constructor(
         }
 
         val session = if (chip.title.equals("Music", ignoreCase = true)) {
-            MusicRecommendationSession(innerTube, chip, synchronized(recentlyShownMusicKeys) { recentlyShownMusicKeys.toSet() })
+            MusicRecommendationSession(
+                api = innerTube,
+                chip = chip,
+                previouslyShown = discoverRepository.shownRecommendationKeys(),
+                batchSize = 12,
+            )
         } else null
         musicSession = session
         cachedSessionHeardSignals = null
@@ -439,6 +468,17 @@ class FeedViewModel @Inject constructor(
 
         chipJob = viewModelScope.launch(Dispatchers.IO) {
             try {
+                if (session != null) {
+                    val cachedHome = _uiState.value.feedData.takeIf {
+                        !refreshing && chip.params.isNullOrBlank() && chip.browseId.isNullOrBlank() && it.nativeShelves.isNotEmpty()
+                    }
+                    val preloadedPage = async(Dispatchers.IO) {
+                        cachedHome?.let { HomePage(shelves = it.nativeShelves, continuationToken = it.homeContinuationToken) }
+                            ?: if (!chip.params.isNullOrBlank() || !chip.browseId.isNullOrBlank()) innerTube.fetchHomeChip(chip)
+                            else innerTube.fetchHomePage()
+                    }
+                    session.setInitialHomePage { preloadedPage.await() }
+                }
                 val page = if (session != null) {
                     nextMusicRecommendations(session)
                 } else {
@@ -574,15 +614,29 @@ class FeedViewModel @Inject constructor(
     private var cachedSessionHeardSignals: Pair<Set<String>, Set<String>>? = null
 
     private suspend fun nextMusicRecommendations(session: MusicRecommendationSession): HomePage {
-        val (keys, ids) = cachedSessionHeardSignals ?: run {
-            val heard = songPlayStatsDao.getAll()
-            val profile = runCatching { tasteProfileProvider.get() }.getOrNull()
+        val (keys, ids) = cachedSessionHeardSignals ?: coroutineScope {
+            val heardDef = async { runCatching { songPlayStatsDao.getAll() }.getOrDefault(emptyList()) }
+            val profileDef = async { withTimeoutOrNull(650L) { runCatching { tasteProfileProvider.get() }.getOrNull() } }
+            val extraDef = async {
+                runCatching { discoverRepository.heardLocalDiscoverySignals() }
+                    .getOrDefault(emptySet<String>() to emptySet())
+            }
+            val heard = heardDef.await()
+            val profile = profileDef.await()
+            val (extraKeys, extraVideoIds) = extraDef.await()
             val profileTracks = profile?.let {
                 it.topTracksRaw + it.recentTracksRaw + it.ytMusicRecentRaw +
-                    it.ytMusicLikedRaw + it.ytMusicFeedRaw
+                    it.ytMusicLikedRaw
             }.orEmpty()
-            val extraKeys = runCatching { discoverRepository.heardDiscoveryKeys() }.getOrDefault(emptySet())
-            val extraVideoIds = runCatching { discoverRepository.heardDiscoveryVideoIds() }.getOrDefault(emptySet())
+            if (session.requestCount == 0) {
+                val localSeeds = heard.filter { it.playCount > 0 && it.playCount >= it.skipCount }
+                    .sortedByDescending { it.totalPlayTimeMs }
+                    .take(24)
+                    .shuffled()
+                    .mapNotNull { it.videoId?.takeIf(String::isNotBlank) }
+                val profileSeeds = profileTracks.mapNotNull { it.youtubeVideoIdOrNull() }
+                session.enqueueSeeds((localSeeds + profileSeeds).distinct().take(12))
+            }
             val resolvedKeys = buildSet {
                 addAll(heard.map { GeneratedTrack(it.title, it.artist).key })
                 addAll(heard.map { normalizedDiscoveryKey(it.title, it.artist) })
@@ -608,13 +662,10 @@ class FeedViewModel @Inject constructor(
         )
     }
 
-    private fun rememberMusicRecommendations(shelves: List<HomeShelf>) = synchronized(recentlyShownMusicKeys) {
-        shelves.flatMap { it.items }.filterIsInstance<HomeShelfItem.Track>().forEach {
-            recentlyShownMusicKeys += GeneratedTrack(it.track.title, it.track.artist).key
-        }
-        while (recentlyShownMusicKeys.size > 2_000) {
-            recentlyShownMusicKeys.remove(recentlyShownMusicKeys.first())
-        }
+    private suspend fun rememberMusicRecommendations(shelves: List<HomeShelf>) {
+        val tracks = shelves.flatMap { it.items }.filterIsInstance<HomeShelfItem.Track>()
+            .map { GeneratedTrack(it.track.title, it.track.artist) }
+        discoverRepository.rememberShownRecommendations(tracks)
     }
 
     private fun shelfFingerprint(shelf: HomeShelf): String {
@@ -669,17 +720,49 @@ class FeedViewModel @Inject constructor(
         )
     }
 
+    private fun RecentTrack.toRecentPlayableTrack() = PlayableTrack(
+        title = name,
+        artist = artist.displayName,
+        album = album.displayName,
+        artworkUrl = artworkUrl,
+        videoId = GeneratedTrack(name, artist.displayName, artworkUrl, url).youtubeVideoIdOrNull(),
+    )
+
+    private fun GeneratedTrack.toFeedPlayableTrack() = PlayableTrack(
+        title = name,
+        artist = artist,
+        album = album,
+        artworkUrl = artworkUrl,
+        videoId = youtubeVideoIdOrNull(),
+    )
+
+    fun enqueueTracks(tracks: List<YouTubeMusicTrack>, @Suppress("UNUSED_PARAMETER") sourceLabel: String = "Feed") {
+        enqueuePlayableTracks(tracks.map { it.toPlayableTrack() })
+    }
+
+    fun enqueueRecentTracks(tracks: List<RecentTrack>) {
+        enqueuePlayableTracks(tracks.map { it.toRecentPlayableTrack() })
+    }
+
+    fun enqueueGeneratedTracks(tracks: List<GeneratedTrack>) {
+        enqueuePlayableTracks(tracks.map { it.toFeedPlayableTrack() })
+    }
+
+    private fun enqueuePlayableTracks(playable: List<PlayableTrack>) {
+        if (playable.isEmpty()) return
+        musicPlayer.playNext(playable)
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(
+                appContext,
+                appContext.getString(R.string.feed_added_to_queue_toast, playable.size),
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
     fun playRecentQueue(tracks: List<RecentTrack>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
-        val playable = tracks.map {
-            PlayableTrack(
-                title = it.name,
-                artist = it.artist.displayName,
-                album = it.album.displayName,
-                artworkUrl = it.artworkUrl,
-                videoId = GeneratedTrack(it.name, it.artist.displayName, it.artworkUrl, it.url).youtubeVideoIdOrNull(),
-            )
-        }
+        val playable = tracks.map { it.toRecentPlayableTrack() }
         musicPlayer.playQueue(
             playable,
             startIndex = startIndex.coerceIn(0, playable.lastIndex.coerceAtLeast(0)),
@@ -690,15 +773,7 @@ class FeedViewModel @Inject constructor(
 
     fun playGeneratedQueue(tracks: List<GeneratedTrack>, startIndex: Int = 0, sourceLabel: String = "Heavy Rotation") {
         if (tracks.isEmpty()) return
-        val playable = tracks.map {
-            PlayableTrack(
-                title = it.name,
-                artist = it.artist,
-                album = it.album,
-                artworkUrl = it.artworkUrl,
-                videoId = it.youtubeVideoIdOrNull(),
-            )
-        }
+        val playable = tracks.map { it.toFeedPlayableTrack() }
         musicPlayer.playQueue(
             playable,
             startIndex = startIndex.coerceIn(0, playable.lastIndex.coerceAtLeast(0)),

@@ -177,8 +177,9 @@ fun HomeScreen(
     var showJamSheet by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(viewModel) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+    val visible = com.lastwave.app.ui.common.LocalAmbientAnimationsActive.current
+    LaunchedEffect(viewModel, lifecycleOwner, visible) {
+        if (visible) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.pollWhileActive()
         }
     }
@@ -189,7 +190,7 @@ fun HomeScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             ExpressiveHeader(
-                title = "Statistics",
+                title = stringResource(R.string.nav_stats),
                 actions = {
                     HeaderActionIcon(Icons.Rounded.Search, "Search", onOpenSearch)
                     IconButton(onClick = onOpenSettings) {

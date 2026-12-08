@@ -17,7 +17,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [24, 28])
+@Config(manifest = Config.NONE, sdk = [29])
 class MusicPlayerAudioFocusTest {
     @Suppress("DEPRECATION")
     @Test
@@ -63,6 +63,7 @@ class MusicPlayerAudioFocusTest {
             ytMusicAuthManager = mockk(relaxed = true),
             loudnessPrefs = mockk(relaxed = true),
             previewQueueRepository = mockk(relaxed = true),
+            jioSaavnService = mockk(relaxed = true),
         )
         listOf("requestMediaAudioFocus", "abandonMediaAudioFocus").forEach { name ->
             MusicPlayer::class.java.getDeclaredMethod(name).apply { isAccessible = true }.invoke(player)
