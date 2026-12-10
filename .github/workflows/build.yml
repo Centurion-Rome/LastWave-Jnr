@@ -41,6 +41,13 @@ jobs:
       - name: Grant Gradle execute permission
         run: chmod +x gradlew
 
+      # release + rawRelease compile in parallel; default heaps hit OOM in compileReleaseKotlin.
+      - name: Raise Gradle and Kotlin daemon heap
+        run: |
+          mkdir -p ~/.gradle
+          echo 'org.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8' >> ~/.gradle/gradle.properties
+          echo 'kotlin.daemon.jvmargs=-Xmx6g -XX:+UseParallelGC' >> ~/.gradle/gradle.properties
+
       - name: Verify download, playback and scrobbler regressions
         if: ${{ !inputs.build_only && github.ref_name != 'feature/android-tv' && github.head_ref != 'feature/android-tv' && !startsWith(github.ref_name, 'feature/wear-os') && !startsWith(github.head_ref, 'feature/wear-os') }}
         run: >-
