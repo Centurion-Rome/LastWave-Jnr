@@ -1,5 +1,6 @@
 package com.lastwave.app.playback.auto
 
+import android.app.Application
 import android.os.Bundle
 import android.provider.MediaStore
 import com.google.common.truth.Truth.assertThat
@@ -34,7 +35,7 @@ class AutoBrowseContractTest {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], manifest = Config.NONE)
+@Config(sdk = [33], manifest = Config.NONE, application = Application::class)
 class AutoVoiceRequestTest {
     @Test fun structuredArtistRequestUsesArtistFocus() {
         val extras = Bundle().apply {

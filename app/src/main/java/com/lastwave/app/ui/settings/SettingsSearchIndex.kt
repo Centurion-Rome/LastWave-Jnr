@@ -1,6 +1,7 @@
 package com.lastwave.app.ui.settings
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.filled.Album
@@ -342,19 +343,36 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
-                    id = "audio.pause_on_zero_volume",
-                    title = "Pause Playback at Volume 0",
-                    subtitle = "Automatically pause playback when media volume reaches 0",
+                    id = "audio.auto_save_liked",
+                    title = "Auto-save Liked Songs on play",
+                    subtitle = "Automatically download played songs in Liked Songs",
                     keywords = listOf(
-                        "pause", "volume", "zero volume", "mute", "silent",
-                        "auto pause", "media volume", "volume 0"
+                        "auto save", "auto download", "liked songs", "favorite", "offline",
+                        "playing quality", "download", "save on play", "cache"
                     ),
-                    icon = Icons.AutoMirrored.Rounded.VolumeOff,
-                    iconContainer = { MaterialTheme.colorScheme.tertiaryContainer },
-                    iconTint = { MaterialTheme.colorScheme.onTertiaryContainer },
+                    icon = Icons.Filled.Favorite,
+                    iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
                     parentTab = SettingsTab.AUDIO,
                     section = "Audio & Playback",
                     type = EntryType.TOGGLE,
+                )
+            )
+            add(
+                SettingsEntry(
+                    id = "audio.auto_save_liked_quality",
+                    title = "Auto-save Liked quality",
+                    subtitle = "Match playing quality or choose an explicit override tier",
+                    keywords = listOf(
+                        "auto save", "liked quality", "match playing", "override",
+                        "hi-res", "lossless", "offline quality"
+                    ),
+                    icon = Icons.Rounded.CloudDownload,
+                    iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
+                    parentTab = SettingsTab.AUDIO,
+                    section = "Audio & Playback",
+                    type = EntryType.ACTION,
                 )
             )
             add(
@@ -753,10 +771,10 @@ object SettingsSearchIndex {
                 SettingsEntry(
                     id = "now_playing.background_style",
                     title = "Now Playing Background",
-                    subtitle = "Choose Fluid Artwork, Static Blur, Monet Dynamic Color, or Solid",
+                    subtitle = "Choose Fluid Artwork, Static Blur, Monet Dynamic Color, Solid Surface, or Monet Colors",
                     keywords = listOf(
                         "now playing background", "player background", "fluid artwork", "static blur",
-                        "monet background", "solid background", "wallpaper background"
+                        "monet background", "monet colors", "solid background", "wallpaper background"
                     ),
                     icon = Icons.Rounded.Palette,
                     iconContainer = { MaterialTheme.colorScheme.primaryContainer },
@@ -764,6 +782,23 @@ object SettingsSearchIndex {
                     parentTab = SettingsTab.NOW_PLAYING,
                     section = "Now Playing",
                     type = EntryType.ACTION,
+                )
+            )
+            add(
+                SettingsEntry(
+                    id = "now_playing.media_glass",
+                    title = "Liquid Glass for videos & Canvas",
+                    subtitle = "Use Liquid Glass in Now Playing over videos and Canvas, even when app-wide glass is off",
+                    keywords = listOf(
+                        "liquid glass", "video glass", "canvas glass", "spotify canvas",
+                        "music video", "automatic glass", "now playing glass"
+                    ),
+                    icon = Icons.Rounded.BubbleChart,
+                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
+                    parentTab = SettingsTab.NOW_PLAYING,
+                    section = "Background & Colors",
+                    type = EntryType.TOGGLE,
                 )
             )
             add(
@@ -1742,6 +1777,23 @@ object SettingsSearchIndex {
                     parentTab = SettingsTab.ABOUT,
                     section = "About & Community",
                     type = EntryType.ACTION,
+                )
+            )
+            add(
+                SettingsEntry(
+                    id = "about.crash_reporting",
+                    title = "Crash reporting",
+                    subtitle = "Send crash and error reports to Sentry to help fix bugs",
+                    keywords = listOf(
+                        "crash reporting", "sentry", "error reports", "telemetry", "analytics",
+                        "privacy", "opt out", "bug report"
+                    ),
+                    icon = Icons.Rounded.BugReport,
+                    iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
+                    parentTab = SettingsTab.ABOUT,
+                    section = "About & Community",
+                    type = EntryType.TOGGLE,
                 )
             )
             add(

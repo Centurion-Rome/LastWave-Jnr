@@ -343,6 +343,9 @@ val LocalAddToPlaylist = staticCompositionLocalOf<(PlayableTrack) -> Unit> {
     error("Add-to-playlist is only available inside PlayerHost")
 }
 
+/** The queue's swipe-to-add needs the view model's playlist state; null outside PlayerHost. */
+val LocalPlayerViewModel = staticCompositionLocalOf<PlayerViewModel?> { null }
+
 /**
  * Extra list-end clearance needed while the collapsed player overlays a
  * screen. The Material 3 bar is about 86dp tall; 88dp clears it without
@@ -539,18 +542,9 @@ fun PlayerHost(
     val chromeCollapse = rememberChromeCollapseState(enabled = hasBottomNavigation && settings.collapsingNavBar)
     // While docking, the card slides down over the fading bar, not under it.
     val chromeDocking by remember { derivedStateOf { chromeCollapse.progress() > 0f } }
-    val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         viewModel.toastMessage.collect { msg ->
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
-    LaunchedEffect(viewModel) {
-        viewModel.snackbarEvent.collect { msg ->
-            snackbarHostState.showSnackbar(
-                message = msg,
-                duration = androidx.compose.material3.SnackbarDuration.Short,
-            )
         }
     }
     val miniBottomPadding = if (hasBottomNavigation) {
@@ -566,6 +560,7 @@ fun PlayerHost(
     CompositionLocalProvider(
         LocalMusicPlayer provides viewModel.player,
         LocalAddToPlaylist provides requestAddToPlaylist,
+        LocalPlayerViewModel provides viewModel,
         LocalMiniPlayerScrollClearance provides if (miniPlayerInUse) 98.dp else 0.dp,
         LocalMiniPlayerSnackbarClearance provides if (miniPlayerVisible) {
             // Keep snackbars clear of the tray: its bottom lift plus its ~80dp card.
@@ -759,7 +754,10 @@ fun PlayerHost(
                 AddToPlaylistDialogHost(
                     viewModel = viewModel,
                     track = track,
-                    onDismiss = { playlistTrack = null },
+                    onDismiss = {
+                        viewModel.cancelQuickPlaylistChange()
+                        playlistTrack = null
+                    },
                     onAdd = { playlistIds, duplicatePlaylistIds ->
                         viewModel.addToPlaylists(playlistIds, duplicatePlaylistIds, track)
                         playlistTrack = null
@@ -776,14 +774,6 @@ fun PlayerHost(
                     },
                 )
             }
-
-            MiniPlayerAwareSnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .zIndex(100f),
-            )
-
             if (showVuMeter) {
                 FullscreenVuMeter(player = viewModel.player, onClose = { showVuMeter = false })
             }
@@ -829,6 +819,7 @@ internal fun ExpandedPlayer(
         seekbarStyle = settings.seekbarStyle,
         wavySeekbarEnabled = settings.wavySeekbarEnabled,
         nowPlayingBackgroundStyle = settings.nowPlayingBackgroundStyle,
+        nowPlayingMediaGlassEnabled = settings.nowPlayingMediaGlassEnabled,
         nowPlayingDesign = settings.nowPlayingDesign,
         musicVideoFullBleed = settings.musicVideoFullBleed,
         nowPlayingMonetMode = settings.nowPlayingMonetMode,

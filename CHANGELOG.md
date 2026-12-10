@@ -1,5 +1,31 @@
 # Changelog
 
+## [5.4.4] - 2026-12-10
+
+### Added
+- Merge upstream `Clash-Projects/LastWave-Native` through `9a3037c3`.
+- LastWave Wrapped: ranked listening story with soundtrack previews and
+  shareable slide cards.
+- Desktop companion: LAN remote control and playlist/likes/history sync
+  (#951, #954, #961); native ColorOS lock screen lyrics (#948).
+- Queue swipe-right to quick-add to a playlist (#960); stream source in the
+  signal path panel (#965); optional Liquid Glass for Now Playing videos and
+  Canvas; redesigned update dialog (#977).
+- Sentry crash reporting with an opt-out switch in Settings (#945).
+
+### Changed
+- Audio focus now handled by Media3 (`MediaLibraryService`); notifications
+  duck instead of pausing (#958). External EQ apps detect LastWave (#974).
+- Streams: visionOS direct first, then InnerTubeX 0.14.0 (#982).
+- Upstream removed friends, Last.fm user search and the Last.fm
+  recommendation engine; recommendations come from YouTube Music only.
+
+### Fixed
+- Offline preload of downloaded tracks and repeat-all shuffle wrap (#942).
+- Addon DASH manifests (#956); JioSaavn exact-match only (#968).
+- Jnr: analog VU meter (incl. fullscreen) and crossfade on skips kept through
+  the merge; obsolete manual audio-focus test removed.
+
 ## [5.4.3] - 2026-12-08
 
 ### Added

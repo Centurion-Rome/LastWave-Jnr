@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Git Tag (e.g., 5.4.3)'
+        description: 'Git Tag (e.g., 5.4.4)'
         required: true
-        default: '5.4.3'
+        default: '5.4.4'
       release_name:
-        description: 'Release Title (e.g., LastWave-Jnr 5.4.3)'
+        description: 'Release Title (e.g., LastWave-Jnr 5.4.4)'
         required: true
-        default: 'LastWave-Jnr 5.4.3'
+        default: 'LastWave-Jnr 5.4.4'
       release_notes:
         description: 'Changelog / Release Notes'
         required: false
