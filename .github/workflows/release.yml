@@ -47,6 +47,13 @@ jobs:
       - name: Grant Gradle execute permission
         run: chmod +x gradlew
 
+      # release + rawRelease compile in parallel; default heaps hit OOM in compileReleaseKotlin.
+      - name: Raise Gradle and Kotlin daemon heap
+        run: |
+          mkdir -p ~/.gradle
+          echo 'org.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8' >> ~/.gradle/gradle.properties
+          echo 'kotlin.daemon.jvmargs=-Xmx6g -XX:+UseParallelGC' >> ~/.gradle/gradle.properties
+
       - name: Build Android 10 Release APKs (compressed + raw)
         env:
           ADDON_CLIENT_SECRET: ${{ secrets.ADDON_CLIENT_SECRET }}
