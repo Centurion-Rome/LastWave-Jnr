@@ -188,6 +188,8 @@ abstract class PrepareNativeBridgeTask : DefaultTask() {
     }
 }
 
+val androidTv = providers.gradleProperty("androidTv").orNull.toBoolean()
+
 android {
     namespace = "com.lastwave.app"
     compileSdk = 37
@@ -248,11 +250,12 @@ android {
         buildConfigField("boolean", "VIVO_ORIGIN", vivoOrigin.toString())
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
-        versionCode = 42
-        versionName = "5.4.4"
+        versionCode = 43
+        versionName = "5.4.5"
+        buildConfigField("boolean", "ANDROID_TV", androidTv.toString())
         // Sentry project per app: the TV build reports to its own project. SENTRY_DSN overrides.
         val sentryDsn = System.getenv("SENTRY_DSN")?.takeIf { it.isNotBlank() }
-            ?: if (providers.gradleProperty("androidTv").orNull.toBoolean()) {
+            ?: if (androidTv) {
                 "https://03cf18e273155a1f625a06645baff5dd@o4512566880501760.ingest.de.sentry.io/4512572920037456"
             } else {
                 "https://a963185e8e3e4de25d31bff6dc10b1c9@o4512566880501760.ingest.de.sentry.io/4512572919709776"
@@ -431,7 +434,7 @@ android {
     }
 
     // Keep the phone variants and their source graph unchanged unless TV is requested.
-    if (providers.gradleProperty("androidTv").orNull.toBoolean()) {
+    if (androidTv) {
         sourceSets {
             getByName("main") {
                 java.srcDir("src/tv/java")
@@ -633,12 +636,12 @@ tasks.matching {
 sentry {
     val sentryToken = System.getenv("SENTRY_AUTH_TOKEN")?.takeIf { it.isNotBlank() }
     org.set("clash-projects")
-    projectName.set(if (providers.gradleProperty("androidTv").orNull.toBoolean()) "lastwave-tv" else "lastwave-android")
+    projectName.set(if (androidTv) "lastwave-tv" else "lastwave-android")
     authToken.set(sentryToken)
     autoUploadProguardMapping.set(sentryToken != null)
     includeSourceContext.set(sentryToken != null)
     uploadNativeSymbols.set(sentryToken != null)
-    if (providers.gradleProperty("androidTv").orNull.toBoolean()) {
+    if (androidTv) {
         additionalSourceDirsForSourceContext.set(setOf("src/tv/java"))
     }
     autoInstallation { enabled.set(false) }

@@ -1,5 +1,23 @@
 # Changelog
 
+## [5.4.5] - 2026-12-15
+
+### Added
+- Merge upstream `Clash-Projects/LastWave-Native` through `65a4a07e`.
+- Bit-Perfect driver selector (Android Bit-Perfect Mixer vs usbdevfs),
+  USB container-depth negotiation, and Internal Direct Output independent of
+  Bit-Perfect Mode.
+
+### Fixed
+- InnerTubeX playback in release builds (JSON support + Ktor keep rules,
+  #1038, #1041); addon stream accelerator removed (back to 5.3.0 streaming).
+- Last.fm no longer hammered with a rejected API key (#1031); lyrics no longer
+  romanize lines already in Latin script.
+- Mood playlists load fully without video twins (#1040); UI jank and
+  launch-time CPU reduced (#1039).
+- USB DAC mute/AudioTrack races, backup/CSV import OOMs, Jam chat duplicate-key
+  crash, clear liquid-glass control shadows, optional pause at zero volume.
+
 ## [5.4.4] - 2026-12-10
 
 ### Added
