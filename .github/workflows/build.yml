@@ -99,7 +99,9 @@ jobs:
             app/build/automix-renders/
           if-no-files-found: ignore
 
+      # Dependabot and fork PRs get no secrets; gradle refuses to sign release with the debug key, so only the tests run there.
       - name: Build Release APK
+        if: env.SIGNING_KEY != ''
         env:
           ADDON_CLIENT_SECRET: ${{ secrets.ADDON_CLIENT_SECRET }}
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
@@ -109,6 +111,7 @@ jobs:
         run: ./gradlew :app:assembleRelease :app:assembleRawRelease --stacktrace
 
       - name: Stage Final APK
+        if: env.SIGNING_KEY != ''
         id: prep_apk
         run: |
           mkdir -p final_apk
@@ -134,6 +137,7 @@ jobs:
           rm -rf app/build/outputs/apk/release/*
 
       - name: Build Android 7.0 Legacy APK (compressed)
+        if: env.SIGNING_KEY != ''
         env:
           ADDON_CLIENT_SECRET: ${{ secrets.ADDON_CLIENT_SECRET }}
           LASTWAVE_LYRICS_TOKEN: ${{ secrets.LASTWAVE_LYRICS_TOKEN }}
@@ -148,6 +152,7 @@ jobs:
         # separate r0adkll re-sign step was removed (see Android 10 build).
 
       - name: Stage Android 7 Final APK
+        if: env.SIGNING_KEY != ''
         run: |
           VERSION="${{ steps.prep_apk.outputs.version }}"
           if [ -f "app/build/outputs/apk/release/app-release-signed.apk" ]; then
@@ -162,6 +167,7 @@ jobs:
           ls -lh final_apk/LastWave-Jnr-v${VERSION}-raw.apk
 
       - name: Verify APK signature
+        if: env.SIGNING_KEY != ''
         run: |
           SDKROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           APKSIGNER=$(find "$SDKROOT/build-tools" -maxdepth 2 -name apksigner 2>/dev/null | head -n1)
@@ -176,6 +182,7 @@ jobs:
           fi
 
       - name: Upload Release APK
+        if: env.SIGNING_KEY != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: LastWave-Jnr-v${{ steps.prep_apk.outputs.version }}-APKs
