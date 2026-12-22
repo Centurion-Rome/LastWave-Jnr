@@ -1,5 +1,31 @@
 # Changelog
 
+## [5.5.1] - 2026-12-22
+
+### Added
+- Merge upstream `Clash-Projects/LastWave-Native` through `a2644465` (5.5.0).
+- Opt-in Liquid Tabs navigation bar (#1127), 20-font picker (#1103),
+  romanization and translation shown together in lyrics (#1099).
+- Whole-album download with progress and cancel (#1090), M3U8 export of local
+  playlists (#1095), fast scroll bar for local songs (#1088), word-synced
+  lyrics saved with downloads (#1075).
+- Android TV 9+ support; save the queue as a playlist; Start Mix swaps the
+  queue like YouTube Music.
+
+### Changed
+- Upstream removed the playlist generator; OkHttp 5.5.1 (#740).
+- Smoother mini/full player transition and Canvas handoff (#1106), predictive
+  back motion aligned (#1117).
+
+### Fixed
+- Playback: renderer stays ready across transient sink underruns (#1113),
+  USB AudioTrack/USBDEVFS_DISCONNECT race on pause-resume (#1112), ExoPlayer
+  deck release and hot-swap fixes (#1085-#1087).
+- Canvas lookup no longer drops valid canvases; Android Auto session
+  lifecycle hardened (#1097); top Sentry ANR/crash clusters (#1081).
+- Jnr fork features (Analog VU meter, offline download playback, crossfade on
+  skips and new queues) kept across the merge.
+
 ## [5.4.5] - 2026-12-15
 
 ### Added
