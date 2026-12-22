@@ -69,6 +69,7 @@ class PlaylistM3u8ExportViewModelTest {
         every { ytPreferences.syncedPlaylistIds } returns MutableStateFlow(null)
         every { spotify.isConnected } returns MutableStateFlow(false)
         every { settings.settings } returns MutableStateFlow(MiscSettings())
+        every { settings.reorderUnlockedPlaylistIds } returns MutableStateFlow(emptySet())
         every { exportEvents.failures } returns MutableSharedFlow()
         every { fileExportHelper.sanitizeFilename(any()) } answers { firstArg() }
         viewModel = createViewModel()
