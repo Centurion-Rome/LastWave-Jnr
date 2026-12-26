@@ -693,6 +693,7 @@ class SettingsViewModel @Inject constructor(
     fun setLiquidTabsNavBar(enabled: Boolean) = launchSettingsAction("update Liquid Tabs Navigation Bar") { themeRepository.setLiquidTabsNavBar(enabled) }
     fun setHideNavTabs(enabled: Boolean) = launchSettingsAction("update Hide Navigation Tabs") { themeRepository.setHideNavTabs(enabled) }
     fun setUiHaptics(enabled: Boolean) = launchSettingsAction("update Haptic Feedback") { themeRepository.setUiHaptics(enabled) }
+    fun setPredictiveBackGestures(enabled: Boolean) = launchSettingsAction("update Predictive Back Gestures") { themeRepository.setPredictiveBackGestures(enabled) }
     fun setAccentMode(mode: AccentMode) = launchSettingsAction("update accent mode") { themeRepository.setMode(mode) }
     fun setManualAccent(color: Color) = launchSettingsAction("update accent color") { themeRepository.setManualAccent(color) }
     fun saveAccentPreset(name: String, hex: String) = launchSettingsAction("save accent preset") {
@@ -746,6 +747,10 @@ class SettingsViewModel @Inject constructor(
      *  flattens in-app DSP on mixer routes and publishes the audio session
      *  for external equalizer / OEM Dolby processing. Bypass routes suspend
      *  it automatically in the player; no native call needed here. */
+    fun setSpatialisation(enabled: Boolean) = launchSettingsAction("update spatialisation") {
+        settingsPreferences.setSpatialisation(enabled)
+    }
+
     fun setSystemEffectsMode(enabled: Boolean) = launchSettingsAction("update system effects mode") {
         settingsPreferences.setSystemEffectsMode(enabled)
     }
@@ -994,6 +999,7 @@ class SettingsViewModel @Inject constructor(
         }
 
     fun setWordByWordLyrics(enabled: Boolean) = launchSettingsAction("update word-by-word lyrics") { settingsPreferences.setWordByWordLyrics(enabled) }
+    fun setEstimatedWordByWordLyrics(enabled: Boolean) = launchSettingsAction("update estimated word-by-word lyrics") { settingsPreferences.setEstimatedWordByWordLyrics(enabled) }
     fun setContributeLyrics(enabled: Boolean) = launchSettingsAction("update contribute lyrics") { settingsPreferences.setContributeLyrics(enabled) }
     fun setLyricsProvider(provider: com.lastwave.app.data.local.LyricsProvider) = launchSettingsAction("update lyrics provider") { settingsPreferences.setLyricsProvider(provider) }
     fun setLyricsOffsetMs(offsetMs: Long) = launchSettingsAction("update lyrics sync offset") {
@@ -1090,6 +1096,9 @@ class SettingsViewModel @Inject constructor(
     }
     fun setTranslationLanguage(language: String) = launchSettingsAction("update translation language") {
         settingsPreferences.setTranslationLanguage(language)
+    }
+    fun setAlwaysRomanizeLyrics(enabled: Boolean) = launchSettingsAction("update always romanize lyrics") {
+        settingsPreferences.setAlwaysRomanizeLyrics(enabled)
     }
     fun setCanvasEnabled(enabled: Boolean) = launchSettingsAction("update canvas enabled setting") {
         settingsPreferences.setCanvasEnabled(enabled)

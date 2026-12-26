@@ -1,5 +1,33 @@
 # Changelog
 
+## [5.5.2] - 2026-12-26
+
+### Added
+- Merge upstream `Clash-Projects/LastWave-Native` through `dbaa9079`.
+- Marketplace page for themes and sound modules; spatialisation and reverb on
+  phone and in the car.
+- Karaoke lyrics widget and redesigned Wave widgets; the Obsidian widget is gone.
+- Lyrics: estimated word-by-word sync for line-synced songs (#1148), word-synced
+  romanization (#1167), always-romanize setting (#1098).
+- End-of-track sleep timer (#1150), explicit mark on songs, predictive back
+  toggle with horizontal slide transitions (#1159).
+- Android Auto: new Home, Library, Recent and Podcasts tabs with synced lyrics.
+- Android TV: add addons from a phone by QR code, update check, touch support.
+  Wear OS: one-page player, settings page, self-update.
+
+### Changed
+- Upstream removed the Moods & genres section from Home.
+- Crossfades on skips and new queues now respect the in-app volume.
+- The Downloads tab stays visible with every theme.
+
+### Fixed
+- Restored sessions resume from the saved position (#1157); direct output and
+  Oboe teardown races; media notification fallback after SystemUI rejects ours.
+- Adding songs to YouTube playlists that refused them; guest Spotify imports
+  read whole playlists.
+- Jnr fork features (Analog VU meter, offline download playback, crossfade on
+  skips and new queues) kept across the merge.
+
 ## [5.5.1] - 2026-12-22
 
 ### Added

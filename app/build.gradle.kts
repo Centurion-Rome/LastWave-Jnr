@@ -259,8 +259,8 @@ android {
         buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: if (androidTv) 28 else 29
         targetSdk = 35
-        versionCode = 44
-        versionName = "5.5.1"
+        versionCode = 45
+        versionName = "5.5.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->
@@ -409,6 +409,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
         prefab = true
     }
     externalNativeBuild {
@@ -437,12 +438,12 @@ android {
     if (androidTv) {
         sourceSets {
             getByName("main") {
-                java.srcDir("src/tv/java")
-                res.srcDir("src/tv/res")
+                java.srcDir("../tv/main/java")
+                res.srcDir("../tv/main/res")
             }
-            getByName("test").java.srcDir("src/testTv/java")
+            getByName("test").java.srcDir("../tv/test/java")
             listOf("debug", "release", "rawRelease").forEach { name ->
-                getByName(name).manifest.srcFile("src/tv/AndroidManifest.xml")
+                getByName(name).manifest.srcFile("../tv/main/AndroidManifest.xml")
             }
         }
     }
@@ -600,6 +601,8 @@ configurations.all {
 }
 
 tasks.withType<Test> {
+    // SoundMarketTest reads them, so a cached result only holds for the same ones.
+    inputs.property("soundModules", System.getenv("SOUND_MODULES_REVISION").orEmpty())
     systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
     maxHeapSize = "2048m"
     if (System.getenv("CI") != null) {
@@ -645,7 +648,7 @@ sentry {
     includeSourceContext.set(sentryToken != null)
     uploadNativeSymbols.set(sentryToken != null)
     if (androidTv) {
-        additionalSourceDirsForSourceContext.set(setOf("src/tv/java"))
+        additionalSourceDirsForSourceContext.set(setOf("../tv/main/java"))
     }
     autoInstallation { enabled.set(false) }
     tracingInstrumentation {

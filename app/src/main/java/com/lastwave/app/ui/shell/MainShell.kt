@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.shell
 
+import com.lastwave.app.ui.skin.SkinCornerShape
 import androidx.compose.ui.res.stringResource
 import android.os.Build
 import android.content.Intent
@@ -61,7 +62,7 @@ import com.lastwave.app.R
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import com.lastwave.app.ui.skin.SkinModalBottomSheet as ModalBottomSheet
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -69,7 +70,7 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Leaderboard
-import androidx.compose.material3.AlertDialog
+import com.lastwave.app.ui.skin.SkinAlertDialog as AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -150,9 +151,10 @@ import com.lastwave.app.ui.feed.FeedScreen
 import com.lastwave.app.ui.home.HomeScreen
 import com.lastwave.app.data.network.NetworkMonitor
 import com.lastwave.app.ui.settings.DownloadsScreen
-import com.lastwave.app.ui.player.LocalChromeCollapse
+import com.lastwave.app.ui.player.CollapsedNavPillHitTarget
 import com.lastwave.app.ui.player.collapsedNavPill
 import com.lastwave.app.ui.player.collapsingNavBar
+import com.lastwave.app.ui.player.LocalChromeCollapse
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
 import com.lastwave.app.ui.playlist.PlaylistScreen
 import androidx.compose.foundation.shape.CornerBasedShape
@@ -193,6 +195,7 @@ class MainShellViewModel @Inject constructor(
     val networkMonitor: NetworkMonitor,
     val ytAuthManager: com.lastwave.app.data.ytmusic.YtMusicAuthManager,
     val settingsPreferences: com.lastwave.app.data.local.SettingsPreferences,
+    val routeNavigator: com.lastwave.app.ui.navigation.AppRouteNavigator,
 ) : ViewModel() {
     val updateInfo = appUpdateManager.updateInfo
     val isOnline = networkMonitor.isOnline
@@ -252,11 +255,13 @@ fun MainShell(
 ) {
     val textContext = LocalContext.current
 
-    val tabs = MainTab.entries
+    val skin = com.lastwave.app.ui.skin.LocalSkin.current
+    val skinNav = skin?.chrome?.navBar
+    val tabs = remember(skinNav?.tabs) { skinNav.mainTabs() }
     val isOnline by mainShellViewModel.isOnline.collectAsStateWithLifecycle()
     val isInitiallyOffline = remember { !mainShellViewModel.isCurrentlyConnected() }
     val initialPage = remember {
-        if (isInitiallyOffline) tabs.indexOf(MainTab.DOWNLOADS).coerceAtLeast(0) else 0
+        tabs.indexOf(if (isInitiallyOffline) MainTab.DOWNLOADS else MainTab.FEED)
     }
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { tabs.size })
     val feedTapEvents = remember { kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
@@ -327,7 +332,7 @@ fun MainShell(
                 if (dontShowAgain) mainShellViewModel.setSuppressYouTubeLoginPrompt(true)
                 promptDismissedThisSession = true
             },
-            shape = RoundedCornerShape(28.dp),
+            shape = SkinCornerShape(28.dp),
             containerColor = if (LocalLiquidGlass.current) {
                 MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
             } else {
@@ -350,7 +355,7 @@ fun MainShell(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(SkinCornerShape(8.dp))
                             .clickable { dontShowAgain = !dontShowAgain }
                             .padding(vertical = 4.dp),
                     ) {
@@ -394,9 +399,9 @@ fun MainShell(
     val backgroundColor = MaterialTheme.colorScheme.background
     val hideNavTabs = com.lastwave.app.ui.theme.LocalHideNavTabs.current
     val liquidTabsNavBar = LocalLiquidTabsNavBar.current
-    val useKyantLiquidTabs = liquidTabsNavBar && !hideNavTabs
+    val useKyantLiquidTabs = liquidTabsNavBar && !hideNavTabs && skinNav == null
     val useLiquidNavigation = !useKyantLiquidTabs && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        LocalLiquidGlass.current && !hideNavTabs
+        LocalLiquidGlass.current && !hideNavTabs && skinNav == null
     val navigationLiquidState = if (useLiquidNavigation) rememberLiquidState() else null
     // Only one renderer records the pager for navigation. The bar is hosted by
     // PlayerHost as a sibling, never below its own liquefiable source.
@@ -454,9 +459,10 @@ fun MainShell(
                     backgroundColor = Color.Transparent,
                     resetKey = pagerState.currentPage,
                     onBack = { scope.launch { pagerState.animateScrollToPage(feedIndex) } },
+                    tab = tabs[page].name.lowercase(),
                 ) {
                     when (tabs[page]) {
-                        MainTab.FEED -> FeedScreen(
+                        MainTab.FEED -> com.lastwave.app.ui.skin.SkinPageSlot(com.lastwave.app.data.skin.SkinReplace.HOME) { FeedScreen(
                             onOpenSettings = { showAccountMenu = true },
                             onOpenSearch = onOpenSearch,
                             onOpenDiscover = onOpenDiscover,
@@ -469,7 +475,7 @@ fun MainShell(
                             onOpenPodcastShow = onOpenPodcastShow,
                             onOpenYouTubeLogin = onOpenYouTubeLogin,
                             feedTapEvents = feedTapEvents,
-                        )
+                        ) }
                         MainTab.STATS -> HomeScreen(
                             onOpenSettings = { showAccountMenu = true },
                             onOpenSearch = onOpenSearch,
@@ -479,10 +485,10 @@ fun MainShell(
                             onOpenDownloads = onOpenDownloads,
                             avatarUrl = ytConnection.photoUrl.takeIf { ytConnection.isConnected },
                         )
-                        MainTab.PLAYLISTS -> PlaylistScreen(
+                        MainTab.PLAYLISTS -> com.lastwave.app.ui.skin.SkinPageSlot(com.lastwave.app.data.skin.SkinReplace.LIBRARY) { PlaylistScreen(
                             onOpenPlaylist = onOpenPlaylist,
                             onOpenFeedPlaylist = onOpenFeedPlaylist,
-                        )
+                        ) }
                         MainTab.DOWNLOADS -> DownloadsScreen()
                     }
                 }
@@ -616,6 +622,12 @@ fun MainShell(
         val currentOnScrubSelect by androidx.compose.runtime.rememberUpdatedState { index: Int ->
             selectLiquidTab(index, refreshIfSelected = false)
         }
+        LaunchedEffect(Unit) {
+            mainShellViewModel.routeNavigator.tabRequests.collect { tab ->
+                onReturnToHome()
+                currentOnScrubSelect(tabs.indexOf(tab))
+            }
+        }
 
         // If offline, open the downloads tab directly.
         var hasAutoNavigatedOffline by rememberSaveable { mutableStateOf(isInitiallyOffline) }
@@ -641,6 +653,13 @@ fun MainShell(
             }
         }
         val currentIsCurrent by androidx.compose.runtime.rememberUpdatedState(isCurrent)
+        val currentOpenPage by androidx.compose.runtime.rememberUpdatedState { page: com.lastwave.app.data.skin.SkinNavPage ->
+            when (page) {
+                com.lastwave.app.data.skin.SkinNavPage.SEARCH -> onOpenSearch()
+                com.lastwave.app.data.skin.SkinNavPage.DISCOVER -> onOpenDiscover()
+                com.lastwave.app.data.skin.SkinNavPage.SETTINGS -> onOpenSettings()
+            }
+        }
         androidx.compose.runtime.DisposableEffect(
             navigationBackdrop,
             navigationLiquidState,
@@ -648,25 +667,42 @@ fun MainShell(
             hideNavTabs,
             useKyantLiquidTabs,
             liquidItems,
+            skin,
         ) {
             if (!hideNavTabs) {
                 bottomNavSlot.value = { material3NavigationEnabled ->
                     // Placement follows the current destination so the dock returns
                     // immediately when a detail screen starts closing.
+                    val collapse = LocalChromeCollapse.current
+                    val collapseProgress = collapse?.progress ?: { 0f }
+                    val horizontalSafeInsets = androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(
+                        androidx.compose.foundation.layout.WindowInsetsSides.Horizontal,
+                    )
+                    val density = androidx.compose.ui.platform.LocalDensity.current
                     Box(
                         Modifier.fillMaxSize().layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
+                            val safeHorizontalPx = horizontalSafeInsets.getLeft(density, layoutDirection) +
+                                horizontalSafeInsets.getRight(density, layoutDirection)
+                            collapse?.safeWidthPx = (constraints.maxWidth - safeHorizontalPx).coerceAtLeast(0).toFloat()
                             layout(placeable.width, placeable.height) {
                                 if (currentIsCurrent()) placeable.place(0, 0)
                             }
                         },
                     ) {
-                        val collapse = LocalChromeCollapse.current
-                        val collapseProgress = collapse?.progress ?: { 0f }
-                        val barModifier = Modifier.align(Alignment.BottomCenter).collapsingNavBar(collapseProgress)
-                        val pillModifier = Modifier.align(Alignment.BottomStart).collapsedNavPill(collapseProgress)
+                        val barModifier = Modifier.align(Alignment.BottomCenter)
                         val expand = { collapse?.expand(); Unit }
-                        if (useKyantLiquidTabs && navigationBackdrop != null) {
+                        if (skin != null && skinNav != null) {
+                            SkinNavBar(
+                                skin, skinNav, tabs, currentSelectedIndex, currentOnLiquidSelect, currentOnScrubSelect,
+                                navigationBackdrop, barModifier.collapsingNavBar(collapseProgress),
+                                onStandalone = { page -> currentOpenPage(page) },
+                            )
+                            // A merged mini player brings the tabs back itself.
+                            if (!skinNav.mergeMini || com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance.current == 0.dp) {
+                                SkinNavPill(skin, skinNav, tabs[currentSelectedIndex], expand, navigationBackdrop, Modifier.align(Alignment.BottomStart).collapsedNavPill(collapseProgress))
+                            }
+                        } else if (useKyantLiquidTabs && navigationBackdrop != null) {
                             LiquidBottomTabsBar(
                                 backdrop = navigationBackdrop,
                                 tabs = tabs,
@@ -674,8 +710,8 @@ fun MainShell(
                                 onSelect = currentOnLiquidSelect,
                                 onScrubSelect = currentOnScrubSelect,
                                 modifier = barModifier,
+                                collapseProgress = collapseProgress,
                             )
-                            LiquidBottomTabsPill(navigationBackdrop, tabs[currentSelectedIndex], expand, pillModifier)
                         } else if (navigationLiquidState != null) {
                             LiquidNavigationBar(
                                 liquidState = navigationLiquidState,
@@ -689,8 +725,8 @@ fun MainShell(
                                 } else {
                                     LiquidNavigationStyle.Tabs
                                 },
+                                collapseProgress = collapseProgress,
                             )
-                            LiquidNavigationPill(navigationLiquidState, liquidItems[currentSelectedIndex], expand, pillModifier)
                         } else {
                             FloatingNavBar(
                                 backdrop = navigationBackdrop,
@@ -698,8 +734,17 @@ fun MainShell(
                                 selectedIndex = currentSelectedIndex,
                                 onSelect = currentOnSelect,
                                 modifier = barModifier,
+                                collapseProgress = collapseProgress,
                             )
-                            FloatingNavPill(navigationBackdrop, tabs[currentSelectedIndex], expand, pillModifier)
+                        }
+                        // A skin's pill takes its own taps, and its merged bar has no pill to tap.
+                        if (skinNav == null) {
+                            CollapsedNavPillHitTarget(
+                                progress = collapseProgress,
+                                contentDescription = stringResource(tabs[currentSelectedIndex].labelRes),
+                                onClick = expand,
+                                modifier = Modifier.align(Alignment.BottomStart),
+                            )
                         }
                     }
                 }
@@ -713,7 +758,7 @@ fun MainShell(
     if (showAccountMenu) {
         ModalBottomSheet(
             onDismissRequest = { showAccountMenu = false },
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = SkinCornerShape(topStart = 28.dp, topEnd = 28.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Column(
@@ -756,7 +801,7 @@ fun MainShell(
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(SkinCornerShape(8.dp))
                                 .clickable { com.lastwave.app.ui.common.launchSafely(profileImagePicker, arrayOf("image/*"), context) }
                                 .padding(horizontal = 6.dp, vertical = 3.dp),
                             contentAlignment = Alignment.CenterStart,
@@ -769,7 +814,7 @@ fun MainShell(
                         }
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(SkinCornerShape(8.dp))
                                 .clickable(enabled = customProfileImage != null) {
                                     profileImageViewModel.resetImage(context)
                                 }
@@ -795,7 +840,7 @@ fun MainShell(
                         showAccountMenu = false
                         onOpenWrapped()
                     },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = SkinCornerShape(20.dp),
                     color = Color.Transparent,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -804,7 +849,7 @@ fun MainShell(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(SkinCornerShape(20.dp))
                             .background(
                                 Brush.linearGradient(
                                     colors = listOf(

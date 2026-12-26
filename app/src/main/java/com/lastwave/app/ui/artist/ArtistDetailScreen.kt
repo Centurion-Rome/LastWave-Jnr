@@ -1,5 +1,8 @@
 package com.lastwave.app.ui.artist
 
+import androidx.compose.runtime.ReadOnlyComposable
+import com.lastwave.app.ui.skin.SkinCard
+import com.lastwave.app.ui.skin.SkinCornerShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -37,7 +40,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material3.DropdownMenu
+import com.lastwave.app.ui.skin.SkinDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -393,7 +396,7 @@ fun ArtistDetailScreen(
                                     if (!data.subscribers.isNullOrBlank() || !data.monthlyListeners.isNullOrBlank()) {
                                         Spacer(Modifier.height(6.dp))
                                         Surface(
-                                            shape = RoundedCornerShape(50),
+                                            shape = SkinCornerShape(50),
                                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f),
                                         ) {
                                             Text(
@@ -409,7 +412,7 @@ fun ArtistDetailScreen(
 
                                 if (isArtistPlaying) {
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = SkinCornerShape(12.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                                         modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
                                     ) {
@@ -552,8 +555,8 @@ fun ArtistDetailScreen(
 
                                 if (!data.bio.isNullOrBlank()) {
                                     var isBioExpanded by remember { mutableStateOf(false) }
-                                    Card(
-                                        shape = RoundedCornerShape(20.dp),
+                                    SkinCard(
+                                        shape = SkinCornerShape(20.dp),
                                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                                         modifier = Modifier.fillMaxWidth(),
@@ -582,7 +585,7 @@ fun ArtistDetailScreen(
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier
-                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .clip(SkinCornerShape(8.dp))
                                                         .clickable {
                                                             isBioExpanded = !isBioExpanded
                                                         }
@@ -615,7 +618,7 @@ fun ArtistDetailScreen(
                                 Box {
                                     Surface(
                                         onClick = { sortMenuExpanded = true },
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = SkinCornerShape(16.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         tonalElevation = 2.dp,
                                         modifier = Modifier.height(34.dp),
@@ -652,7 +655,7 @@ fun ArtistDetailScreen(
                                     DropdownMenu(
                                         expanded = sortMenuExpanded,
                                         onDismissRequest = { sortMenuExpanded = false },
-                                        shape = RoundedCornerShape(18.dp),
+                                        shape = SkinCornerShape(18.dp),
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     ) {
                                         DropdownMenuItem(
@@ -698,6 +701,7 @@ fun ArtistDetailScreen(
                                     val position = groupPositionFor(index, visibleSongs.size)
                                     ExpressiveGroupTrackRow(
                                         title = track.title,
+                                        isExplicit = track.isExplicit,
                                         subtitle = track.album ?: com.lastwave.app.util.ArtistHelper.primaryArtist(track.artist).ifBlank { com.lastwave.app.util.ArtistHelper.primaryArtist(data.name) },
                                         position = position,
                                         isPlaying = isPlayingThis,
@@ -712,7 +716,7 @@ fun ArtistDetailScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .size(48.dp)
-                                                    .clip(RoundedCornerShape(12.dp)),
+                                                    .clip(SkinCornerShape(12.dp)),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 ArtworkImage(
@@ -767,7 +771,7 @@ fun ArtistDetailScreen(
                                             haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                             showAllSongs = !showAllSongs
                                         },
-                                        shape = RoundedCornerShape(24.dp),
+                                        shape = SkinCornerShape(24.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     ) {
                                         Row(
@@ -1014,7 +1018,7 @@ fun ArtistDetailScreen(
                     // Translucent Actions Pill for Canvas motion when available
                     if (isAppleMotion && !motionVideoUrl.isNullOrBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(50),
+                            shape = SkinCornerShape(50),
                             color = if (showScrolledHeader) Color.Transparent else Color.Black.copy(alpha = 0.38f),
                         ) {
                             Row {
@@ -1303,10 +1307,12 @@ private enum class ArtistSongSortOption {
     KNOWN,
 }
 
+@Composable
+@ReadOnlyComposable
 private fun connectedShape(index: Int, count: Int): RoundedCornerShape {
     val outer = 24.dp
     val inner = 6.dp
-    return RoundedCornerShape(
+    return SkinCornerShape(
         topStart = if (index == 0) outer else inner,
         bottomStart = if (index == 0) outer else inner,
         topEnd = if (index == count - 1) outer else inner,
